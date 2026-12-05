@@ -1,0 +1,251 @@
+@page "/estatus"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+@inject EstadoPantallas Estado
+@inject NavigationManager Nav
+
+<div class="titulo-pagina">
+    <div>
+        <h1>Estatus de <span class="acento">Requerimientos</span></h1>
+        <p class="ayuda">Cómo va cada requerimiento, por documento.</p>
+    </div>
+</div>
+
+<div class="barra-herramientas">
+    <div class="vistas">
+        @foreach (var (clave, texto) in Vistas)
+        {
+            <button class="@(busqueda.Vista == clave ? "elegida" : "")" @onclick="@(() => busqueda.Vista = clave)">@texto</button>
+        }
+    </div>
+    <BuscadorSugerencias @bind-Texto="busqueda.Texto" Sugerencias="Sugerir" OnElegir="Elegir"
+                         Chip="@ChipDocumento" OnQuitarChip="@(() => busqueda.Documento = "")"
+                         Placeholder="@(busqueda.Documento == "" ? "Buscar documento, ID, cláusula o resultado..." : "Buscar en este documento...")" />
+    @if (filas is not null && filtros.OrdenColumna is null && !HayBusqueda)
+    {
+        <button class="btn-sec chico" @onclick="DesplegarTodos">@(TodosAbiertos ? "Contraer todos" : "Desplegar todos")</button>
+    }
+    @if (filtros.HayFiltros || filtros.OrdenColumna is not null)
+    {
+        <button class="btn-sec" @onclick="filtros.QuitarTodo">Quitar filtros</button>
+    }
+</div>
+
+@if (error is not null)
+{
+    <div class="error">No se pudieron leer los datos: @error</div>
+}
+else if (filas is null)
+{
+    <p class="tenue">Cargando...</p>
+}
+else
+{
+    var lista = Filtradas.ToList();
+    var n = 0;
+    <div class="tabla-card">
+        <table class="estatus">
+            <colgroup>
+                <col style="width:3.2rem" />
+                <col style="width:4.5rem" />
+                <col style="width:7.5rem" />
+                <col style="width:12%" />
+                <col style="width:13.5rem" />
+                <col style="width:24%" />
+                <col />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th class="num-fila">#</th>
+                    <th><FiltroColumna T="EstatusFila" Titulo="Doc." Clave="documento" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="EstatusFila" Titulo="ID" Clave="id" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="EstatusFila" Titulo="Cláusula" Clave="clausula" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="EstatusFila" Titulo="Resultado actual" Clave="resultado" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="EstatusFila" Titulo="Sección / evidencia principal" Clave="seccion" Tabla="filtros" Filas="Base" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><span class="th-simple">Comentario</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (filtros.OrdenColumna is not null)
+                {
+                    @* Ordenado por una columna: lista corrida, sin grupos *@
+                    @foreach (var e in lista)
+                    {
+                        @(FilaEstatus(e, ++n))
+                    }
+                }
+                else
+                {
+                    @foreach (var g in lista.GroupBy(x => x.Documento))
+                    {
+                        var codigo = g.Key;
+                        var abierto = HayBusqueda || busqueda.Abiertos.Contains(codigo);
+                        var total = g.Count();
+                        var evaluados = g.Count(x => x.Evaluado);
+                        <tr class="grupo-doc clic @(abierto ? "abierto" : "")" @key="@("g" + codigo)" title="Clic para @(abierto ? "ocultar" : "ver") sus requerimientos" @onclick="@(() => Alternar(codigo))">
+                            <td colspan="7">
+                                <div class="grupo-contenido">
+                                    <span class="btn-detalle chico @(abierto ? "abierto" : "")"><Icono Nombre="flecha" /></span>
+                                    <span class="codigo-chip">@codigo</span>
+                                    <span class="grupo-nombre">@g.First().NombreDocumento</span>
+                                    <span class="grupo-cuenta">@evaluados / @total evaluados</span>
+                                    <span class="mini-barra" title="@evaluados de @total evaluados"><span style="width:@((total == 0 ? 0 : 100 * evaluados / total))%"></span></span>
+                                    @if (Sesion.PuedeEditar)
+                                    {
+                                        <button class="btn-icono" title="Editar documento" @onclick:stopPropagation="true" @onclick="@(() => Nav.NavigateTo($"documento/{codigo}"))"><Icono Nombre="lapiz" /></button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                        @if (abierto)
+                        {
+                            @foreach (var e in g)
+                            {
+                                @(FilaEstatus(e, ++n))
+                            }
+                        }
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="pie">@lista.Count requerimientos de @lista.Select(x => x.Documento).Distinct().Count() documentos · @lista.Count(x => x.Evaluado) evaluados</p>
+}
+
+@code {
+    private List<EstatusFila>? filas;
+    private string? error;
+    private FiltrosTabla<EstatusFila> filtros = default!;
+    private Busqueda busqueda = default!;
+
+    private static FiltrosTabla<EstatusFila> CrearFiltros() => new FiltrosTabla<EstatusFila>()
+        .Columna("documento", e => $"{e.Documento} · {e.NombreDocumento}")
+        .Columna("id", e => e.Id)
+        .Columna("clausula", e => e.Clausula)
+        .Columna("resultado", e => TextoResultado(e))
+        .Columna("seccion", e => e.Seccion);
+
+    private static string TextoResultado(EstatusFila e) => e.Evaluado ? Estilo.TextoResultado(e.Resultado) : "Sin evaluar";
+
+    private static bool Tiene(string? valor, string texto) =>
+        !string.IsNullOrEmpty(valor) && valor.Contains(texto, StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<EstatusFila> Base
+    {
+        get
+        {
+            var t = (busqueda.Texto ?? "").Trim();
+            return filas!
+                .Where(e => busqueda.Vista == "" || (busqueda.Vista == "evaluados") == e.Evaluado)
+                .Where(e => busqueda.Documento == "" || e.Documento.ToString() == busqueda.Documento)
+                .Where(e => t == "" || Tiene(e.Id, t) || Tiene(e.Clausula, t) || Tiene(e.NombreDocumento, t)
+                            || Tiene(TextoResultado(e), t) || Tiene(e.Seccion, t));
+        }
+    }
+
+    private IEnumerable<EstatusFila> Filtradas => filtros.Aplicar(Base);
+
+    // Con una búsqueda o un filtro activo, los documentos se despliegan solos para ver lo encontrado.
+    private bool HayBusqueda => !string.IsNullOrWhiteSpace(busqueda.Texto) || busqueda.Documento != "" || filtros.HayFiltros;
+
+    private void Refrescar() { }
+
+    private static readonly (string Clave, string Texto)[] Vistas =
+        { ("", "Todos"), ("evaluados", "Evaluados"), ("sin", "Sin evaluar") };
+
+    protected override async Task OnInitializedAsync()
+    {
+        filtros = Estado.Obtener("estatus.filtros", CrearFiltros);
+        busqueda = Estado.Obtener("estatus.busqueda", () => new Busqueda());
+        try { filas = await Datos.HojaEstatusAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    // ---- Grupos desplegables ----
+    private void Alternar(int codigo)
+    {
+        if (HayBusqueda) return;   // con búsqueda se ven todos los encontrados
+        if (!busqueda.Abiertos.Remove(codigo)) busqueda.Abiertos.Add(codigo);
+    }
+
+    private bool TodosAbiertos => filas is not null && Base.Select(e => e.Documento).Distinct().All(busqueda.Abiertos.Contains);
+
+    private void DesplegarTodos()
+    {
+        if (TodosAbiertos) busqueda.Abiertos.Clear();
+        else foreach (var c in Base.Select(e => e.Documento).Distinct()) busqueda.Abiertos.Add(c);
+    }
+
+    // ---- Buscador: sugiere documentos, requerimientos y resultados de esta hoja ----
+    private string? ChipDocumento =>
+        busqueda.Documento == "" ? null
+            : filas?.FirstOrDefault(e => e.Documento.ToString() == busqueda.Documento) is { } e ? $"{e.Documento} · {e.NombreDocumento}" : null;
+
+    private IEnumerable<BuscadorSugerencias.Grupo> Sugerir(string texto)
+    {
+        if (filas is null) yield break;
+        texto = texto.Trim();
+
+        if (busqueda.Documento == "")
+            yield return new("Documentos", filas
+                .GroupBy(e => e.Documento)
+                .Where(g => texto == "" || g.Key.ToString() == texto || Tiene(g.First().NombreDocumento, texto))
+                .Select(g => new BuscadorSugerencias.Sugerencia(g.First().NombreDocumento ?? "", g.Key.ToString(), g.Key.ToString(),
+                    $"{g.Count(x => x.Evaluado)}/{g.Count()} evaluados", Tipo: "doc"))
+                .ToList());
+
+        if (texto == "") yield break;
+
+        var propios = filas.Where(e => busqueda.Documento == "" || e.Documento.ToString() == busqueda.Documento).ToList();
+        yield return new("Resultados", propios
+            .Select(TextoResultado).Distinct()
+            .Where(r => Tiene(r, texto))
+            .Select(r => new BuscadorSugerencias.Sugerencia(r, r, Detalle: $"{propios.Count(e => TextoResultado(e) == r)} requerimientos"))
+            .ToList());
+        yield return new("Requerimientos", propios
+            .Where(e => Tiene(e.Id, texto) || Tiene(e.Clausula, texto))
+            .Take(8)
+            .Select(e => new BuscadorSugerencias.Sugerencia(TextoResultado(e), e.Id, e.Id, $"cláusula {e.Clausula}"))
+            .ToList());
+    }
+
+    private void Elegir(BuscadorSugerencias.Sugerencia s)
+    {
+        if (s.Tipo == "doc")
+        {
+            busqueda.Texto = "";
+            busqueda.Documento = s.Valor;
+        }
+        else busqueda.Texto = s.Valor;
+    }
+
+    private void AbrirDocumento(EstatusFila e)
+    {
+        // La página se usa por dentro para abrir el PDF justo ahí, aunque ya no se muestra.
+        if (!Buscador.AbrirPdf(e.ArchivoDocumento, e.PaginaDocumento))
+            Avisos.Error($"No se encontró el archivo del documento {e.Documento}.");
+    }
+
+    private RenderFragment FilaEstatus(EstatusFila e, int i) =>
+        @<tr @key="e.Id">
+            <td class="num-fila">@i</td>
+            <td><span class="codigo-chip" title="@e.NombreDocumento">@e.Documento</span></td>
+            <td><span class="pill azul">@e.Id</span></td>
+            <td>@e.Clausula</td>
+            <td>
+                @if (!e.Evaluado) { <span class="pill gris">Sin evaluar</span> }
+                else if (!string.IsNullOrWhiteSpace(e.Resultado)) { <span class="@Estilo.Resultado(e.Resultado) punto">@Estilo.TextoResultado(e.Resultado)</span> }
+                else { <span class="tenue">—</span> }
+            </td>
+            <td class="seccion">
+                @if (!string.IsNullOrWhiteSpace(e.ArchivoDocumento) && !string.IsNullOrWhiteSpace(e.Seccion))
+                {
+                    <button class="enlace texto-enlace" title="Abrir el documento en esta sección" @onclick="@(() => AbrirDocumento(e))">@e.Seccion</button>
+                }
+                else { @e.Seccion }
+            </td>
+            <td class="texto">@e.Comentario</td>
+        </tr>;
+}

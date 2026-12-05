@@ -1,0 +1,98 @@
+@* Barra de búsqueda con lista desplegable: al entrar muestra opciones y, conforme escribes,
+   va sugiriendo lo que coincide con los datos de la página. La × borra lo escrito de un clic. *@
+
+<div class="buscador combo @(abierto ? "abierto" : "")">
+    @if (!string.IsNullOrEmpty(Chip))
+    {
+        <span class="chip-doc" title="@Chip">
+            <span class="chip-texto">@Chip</span>
+            <button type="button" title="Quitar" @onclick="QuitarChip">×</button>
+        </span>
+    }
+    <input placeholder="@Placeholder" value="@Texto" @oninput="Escribir" @onfocus="@(() => abierto = true)" @onkeydown="Tecla" />
+    @if (!string.IsNullOrEmpty(Texto))
+    {
+        <button type="button" class="limpiar" title="Borrar búsqueda" @onclick="Limpiar">×</button>
+    }
+    <Icono Nombre="lupa" />
+
+    @if (abierto)
+    {
+        var grupos = Sugerencias(Texto ?? "").Where(g => g.Items.Count > 0).ToList();
+        <div class="capa" @onclick="@(() => abierto = false)"></div>
+        @if (grupos.Count > 0 || !string.IsNullOrWhiteSpace(Texto))
+        {
+            <div class="selector-panel combo-panel">
+                <div class="selector-lista">
+                    @foreach (var g in grupos)
+                    {
+                        <div class="combo-grupo">@g.Titulo</div>
+                        @foreach (var s in g.Items)
+                        {
+                            var sug = s;
+                            <button class="selector-opcion" @onclick="@(() => Elegir(sug))">
+                                @if (sug.Insignia is not null) { <span class="pill azul">@sug.Insignia</span> }
+                                @sug.Texto
+                                @if (sug.Detalle is not null) { <span class="tenue"> · @sug.Detalle</span> }
+                            </button>
+                        }
+                    }
+                    @if (grupos.Count == 0)
+                    {
+                        <div class="tenue combo-vacio">Sin coincidencias</div>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    public sealed record Sugerencia(string Texto, string Valor, string? Insignia = null, string? Detalle = null, string Tipo = "");
+    public sealed record Grupo(string Titulo, List<Sugerencia> Items);
+
+    [Parameter] public string? Texto { get; set; } = "";
+    [Parameter] public EventCallback<string> TextoChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Buscar...";
+    [Parameter, EditorRequired] public Func<string, IEnumerable<Grupo>> Sugerencias { get; set; } = _ => Enumerable.Empty<Grupo>();
+    [Parameter] public EventCallback<Sugerencia> OnElegir { get; set; }   // si no se indica, la sugerencia se escribe en la barra
+    [Parameter] public string? Chip { get; set; }                       // filtro elegido (p. ej. un documento)
+    [Parameter] public EventCallback OnQuitarChip { get; set; }
+
+    private bool abierto;
+
+    private async Task Escribir(ChangeEventArgs e)
+    {
+        abierto = true;
+        await TextoChanged.InvokeAsync(e.Value?.ToString() ?? "");
+    }
+
+    private async Task Tecla(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            if (abierto) abierto = false;
+            else await Limpiar();
+        }
+        else if (e.Key == "Enter") abierto = false;
+    }
+
+    private async Task Limpiar()
+    {
+        abierto = false;
+        await TextoChanged.InvokeAsync("");
+    }
+
+    private async Task QuitarChip()
+    {
+        abierto = false;
+        await OnQuitarChip.InvokeAsync();
+    }
+
+    private async Task Elegir(Sugerencia s)
+    {
+        abierto = false;
+        if (OnElegir.HasDelegate) await OnElegir.InvokeAsync(s);
+        else await TextoChanged.InvokeAsync(s.Valor);
+    }
+}

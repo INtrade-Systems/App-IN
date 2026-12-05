@@ -1,0 +1,14 @@
+@* Marca TrackIN: "Track" + el "iN" de InTrade: punto naranja y tronco gris (i), diagonal y tronco azul (N), trazado del logo original. *@
+
+<span class="logo @(SoloMarca ? "solo-marca" : "")">
+    @if (!SoloMarca) { <span class="logo-texto">Track</span> }
+    <svg class="logo-in" viewBox="10 6 31 35.5" role="img" aria-label="IN">
+        <polygon points="11,6.6 16,8.5 16,14.6 11,13.2" fill="#ff6900" />
+        <polygon points="11,14.9 16,17.3 16,40.6 11,40.6" fill="#9ea2a3" />
+        <polygon points="17.3,9.7 19.6,9.9 26.5,16.6 30.5,21 32.4,23.8 33.4,26.3 34,28.4 34.5,29.3 34.5,7.4 34.9,7 39.6,7 40,7.4 40,40.6 30.6,40.6 30.2,36 29.6,33 28.8,30.5 27.8,28 26.5,25.5 24.8,22.6 22.5,20 19.5,17.4 17.3,16.3" fill="#0960b6" />
+    </svg>
+</span>
+
+@code {
+    [Parameter] public bool SoloMarca { get; set; }
+}

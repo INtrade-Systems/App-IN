@@ -1,0 +1,22 @@
+@implements IDisposable
+@inject Avisos Avisos
+
+@* Esquina inferior derecha: cada aviso dura 3 s y se desvanece (ver .aviso en app.css). *@
+<div class="avisos" aria-live="polite">
+    @foreach (var a in Avisos.Lista)
+    {
+        var aviso = a;
+        <div class="aviso @aviso.Tipo" @key="aviso.Id" @onclick="@(() => Avisos.Quitar(aviso))">
+            <span class="aviso-icono">@(aviso.Tipo == "error" ? "!" : aviso.Tipo == "exito" ? "✓" : "i")</span>
+            <span>@aviso.Texto</span>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Avisos.Cambio += Redibujar;
+
+    private void Redibujar() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Avisos.Cambio -= Redibujar;
+}

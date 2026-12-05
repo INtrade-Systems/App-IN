@@ -1,0 +1,3 @@
+SELECT COUNT(*) AS Requerimientos_huerfanos
+FROM REQUERIMIENTO r
+WHERE NOT EXISTS (SELECT 1 FROM DOCUMENTO_MAESTRO d WHERE d.Codigo = r.Codigo_Maestro);

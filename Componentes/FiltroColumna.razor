@@ -1,0 +1,123 @@
+@typeparam T
+@inject IJSRuntime JS
+@* Encabezado de columna con filtro estilo Excel: ordenar, buscar y marcar valores. *@
+
+<div class="th-contenido">
+    <span>@Titulo</span>
+    <button class="btn-filtro @(Tabla.Activo(Clave) ? "activo" : "")" title="Filtrar / ordenar" @ref="boton" @onclick="Abrir">
+        <Icono Nombre="embudo" />
+    </button>
+</div>
+
+@if (abierto)
+{
+    <div class="capa" @onclick="Cerrar"></div>
+    <div class="popup-filtro" style="@posicion">
+        <button class="opcion" @onclick="@(() => Ordenar(true))">Ordenar A → Z</button>
+        <button class="opcion" @onclick="@(() => Ordenar(false))">Ordenar Z → A</button>
+        <div class="separador"></div>
+
+        <input class="buscar-filtro" placeholder="Buscar..." @bind="busqueda" @bind:event="oninput" />
+
+        <div class="lista-filtro">
+            <label class="todos">
+                <input type="checkbox" checked="@TodosMarcados" @onchange="MarcarTodos" /> (Seleccionar todo)
+            </label>
+            @foreach (var v in Visibles)
+            {
+                var valor = v;
+                <label>
+                    <input type="checkbox" checked="@marcados.Contains(valor)" @onchange="@(e => Cambiar(valor, e))" />
+                    @(valor == "" ? "(Vacías)" : valor)
+                </label>
+            }
+        </div>
+
+        <div class="acciones-filtro">
+            <button class="btn-sec" @onclick="Limpiar">Quitar filtro</button>
+            <button class="btn-pri" @onclick="Aceptar">Aceptar</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Titulo { get; set; } = "";
+    [Parameter, EditorRequired] public string Clave { get; set; } = "";
+    [Parameter, EditorRequired] public FiltrosTabla<T> Tabla { get; set; } = default!;
+    [Parameter, EditorRequired] public IEnumerable<T> Filas { get; set; } = Enumerable.Empty<T>();
+    [Parameter] public EventCallback OnCambio { get; set; }
+    [Parameter] public bool Derecha { get; set; }   // para las últimas columnas: abre hacia la izquierda
+
+    private bool abierto;
+    private string busqueda = "";
+    private ElementReference boton;
+    private string posicion = "";
+
+    private sealed record Rect(double Left, double Right, double Top, double Bottom, double Vw, double Vh);
+    private List<string> valores = new();
+    private HashSet<string> marcados = new();
+
+    private IEnumerable<string> Visibles =>
+        valores.Where(v => busqueda == "" || v.Contains(busqueda, StringComparison.OrdinalIgnoreCase));
+
+    private bool TodosMarcados => Visibles.All(marcados.Contains);
+
+    private async Task Abrir()
+    {
+        // La tabla tiene su propio scroll, así que el filtro se dibuja "flotando" en la ventana, pegado a su botón.
+        const double ancho = 250;
+        var r = await JS.InvokeAsync<Rect>("trackin.rect", boton);
+        var izquierda = Derecha ? r.Right - ancho : r.Left;
+        izquierda = Math.Clamp(izquierda, 8, Math.Max(8, r.Vw - ancho - 8));
+        var arriba = r.Bottom + 4;
+        posicion = FormattableString.Invariant($"left:{izquierda:0}px; top:{arriba:0}px; max-height:{Math.Max(200, r.Vh - arriba - 10):0}px");
+
+        valores = Tabla.ValoresDistintos(Filas, Clave);
+        marcados = Tabla.Seleccion.TryGetValue(Clave, out var actual)
+            ? new HashSet<string>(actual)
+            : new HashSet<string>(valores);
+        busqueda = "";
+        abierto = true;
+    }
+
+    private void Cerrar() => abierto = false;
+
+    private void Cambiar(string valor, ChangeEventArgs e)
+    {
+        if (e.Value is true) marcados.Add(valor);
+        else marcados.Remove(valor);
+    }
+
+    private void MarcarTodos(ChangeEventArgs e)
+    {
+        foreach (var v in Visibles.ToList())
+        {
+            if (e.Value is true) marcados.Add(v);
+            else marcados.Remove(v);
+        }
+    }
+
+    private async Task Aceptar()
+    {
+        if (marcados.Count == valores.Count) Tabla.Seleccion.Remove(Clave);
+        else Tabla.Seleccion[Clave] = new HashSet<string>(marcados);
+        abierto = false;
+        await OnCambio.InvokeAsync();
+    }
+
+    private async Task Limpiar()
+    {
+        Tabla.Seleccion.Remove(Clave);
+        if (Tabla.OrdenColumna == Clave) Tabla.OrdenColumna = null;
+        abierto = false;
+        await OnCambio.InvokeAsync();
+    }
+
+    private async Task Ordenar(bool ascendente)
+    {
+        Tabla.OrdenColumna = Clave;
+        Tabla.OrdenAscendente = ascendente;
+        abierto = false;
+        await OnCambio.InvokeAsync();
+    }
+}

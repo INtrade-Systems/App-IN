@@ -1,0 +1,234 @@
+@page "/requerimientos"
+@page "/requerimientos/{Codigo:int}"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+@inject EstadoPantallas Estado
+@inject NavigationManager Nav
+
+<div class="titulo-pagina"><div>
+<h1>Requerimientos <span class="acento">ISO 20000 · 27001</span></h1>
+<p class="ayuda">Requisitos de las normas y quién los cumple.</p>
+</div></div>
+
+<div class="barra-herramientas">
+    <BuscadorSugerencias @bind-Texto="busqueda.Texto" Sugerencias="Sugerir" OnElegir="Elegir"
+                         Chip="@ChipDocumento" OnQuitarChip="@(() => ElegirDocumento(""))"
+                         Placeholder="@(docFiltro == "" ? "Buscar documento, ID, cláusula o requisito..." : "Buscar en este documento...")" />
+    <div class="vistas" role="tablist">
+        @foreach (var (clave, texto) in Vistas)
+        {
+            <button class="@(VistaActual == clave ? "elegida" : "")" @onclick="@(() => ElegirVista(clave))">@texto</button>
+        }
+    </div>
+    @if (filtros.HayFiltros || filtros.OrdenColumna is not null)
+    {
+        <button class="btn-sec" @onclick="filtros.QuitarTodo">Quitar filtros</button>
+    }
+</div>
+
+@if (error is not null)
+{
+    <div class="error">@error</div>
+}
+
+@if (filas is null)
+{
+    @if (error is null) { <p>Cargando...</p> }
+}
+else
+{
+    var lista = Filtradas.ToList();
+    <div class="tabla-card">
+        <table class="mayusculas">
+            <thead>
+                <tr>
+                    <th class="num-fila">#</th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="ID" Clave="id" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Cláusula" Clave="clausula" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Requisito ISO" Clave="requisito" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Realizado" Clave="realizado" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Norma" Clave="norma" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Código Maestro" Clave="codigo" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Documento Maestro" Clave="documento" Tabla="filtros" Filas="Base" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Evidencia Esperada" Clave="evidencia" Tabla="filtros" Filas="Base" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Dónde se cumple" Clave="seccion" Tabla="filtros" Filas="Base" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Criticidad" Clave="criticidad" Tabla="filtros" Filas="Base" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><FiltroColumna T="RequerimientoFila" Titulo="Responsable" Clave="responsable" Tabla="filtros" Filas="Base" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th class="col-quien">Modificó</th>
+                </tr>
+            </thead>
+            <tbody>
+                @* Solo se dibujan las filas que se ven (y unas cuantas más); al bajar se dibujan las siguientes.
+                   Así la hoja abre rápido aunque tenga cientos de requerimientos. *@
+                <Virtualize Items="@lista.Select((r, i) => (r, i: i + 1)).ToList()" Context="par" ItemSize="58" OverscanCount="15" SpacerElement="tr">
+                    @{ var (r, i) = par; }
+                    <tr @key="r.Id">
+                        <td class="num-fila">@i</td>
+                        <td><span class="pill azul">@r.Id</span></td>
+                        <td>
+                            <button class="enlace" title="@(r.PaginaNorma is null ? "Buscar el archivo de esta cláusula" : $"Abrir {r.Norma} en la página {r.PaginaNorma}")" @onclick="@(() => AbrirNorma(r))">@r.Clausula</button>
+                        </td>
+                        <td class="texto">@r.Requisito</td>
+                        <td>
+                            <button class="@Estilo.SiNo(r.Realizado) interruptor" disabled="@(ocupados.Contains(r.Id) || !Sesion.PuedeEditar)"
+                                    title="@(r.Realizado == "Sí" ? "Clic para marcarlo como NO realizado" : "Clic para marcarlo como realizado")"
+                                    @onclick="@(() => Alternar(r))">@r.Realizado</button>
+                        </td>
+                        <td><span class="pill gris">@r.Norma</span></td>
+                        <td class="num">@r.CodigoMaestro</td>
+                        <td>@r.Documento</td>
+                        <td class="texto">@r.EvidenciaEsperada</td>
+                        <td class="texto"><EnlaceEvidencia Fila="r" /></td>
+                        <td><span class="@Estilo.Prioridad(r.Criticidad)">@Estilo.Limpiar(r.Criticidad).TrimEnd('.')</span></td>
+                        <td>@r.Responsable</td>
+                        <td class="col-quien"><QuienCambio Cambio="@cambios.Requerimientos.GetValueOrDefault(r.Id)" Requerimiento="@r.Id" /></td>
+                    </tr>
+                </Virtualize>
+            </tbody>
+        </table>
+    </div>
+    <p class="pie">@lista.Count requerimientos · @lista.Count(r => r.Realizado == "Sí") realizados</p>
+}
+
+@code {
+    [Parameter] public int? Codigo { get; set; }
+
+    private List<RequerimientoFila>? filas;
+    private List<DocMaestroFila> documentos = new();
+    private string? error;
+    private Busqueda busqueda = default!;
+    private string docFiltro = "";
+    private readonly HashSet<string> ocupados = new();
+
+    private FiltrosTabla<RequerimientoFila> filtros = default!;
+
+    private static FiltrosTabla<RequerimientoFila> CrearFiltros() => new FiltrosTabla<RequerimientoFila>()
+        .Columna("id", r => r.Id)
+        .Columna("clausula", r => r.Clausula)
+        .Columna("requisito", r => r.Requisito)
+        .Columna("realizado", r => r.Realizado)
+        .Columna("norma", r => r.Norma)
+        .Columna("codigo", r => r.CodigoMaestro.ToString())
+        .Columna("documento", r => r.Documento)
+        .Columna("evidencia", r => r.EvidenciaEsperada)
+        .Columna("seccion", r => r.Seccion)
+        .Columna("criticidad", r => Estilo.Limpiar(r.Criticidad).TrimEnd('.'))
+        .Columna("responsable", r => r.Responsable);
+
+    // Filas después del selector de documento y del buscador (los filtros de columna trabajan sobre estas).
+    private IEnumerable<RequerimientoFila> Base =>
+        filas!.Where(r => (docFiltro == "" || r.CodigoMaestro.ToString() == docFiltro)
+                          && (VistaActual == "" || (VistaActual == "realizados") == (r.Realizado == "Sí"))
+                          && (string.IsNullOrWhiteSpace(busqueda.Texto)
+                              || r.Id.Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)
+                              || (r.Clausula ?? "").Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)
+                              || (r.Requisito ?? "").Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)
+                              || (r.Documento ?? "").Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)));
+
+    private IEnumerable<RequerimientoFila> Filtradas => filtros.Aplicar(Base);
+
+    private void Refrescar() { }
+
+    protected override async Task OnInitializedAsync()
+    {
+        filtros = Estado.Obtener("req.filtros", CrearFiltros);
+        busqueda = Estado.Obtener("req.busqueda", () => new Busqueda());
+        try
+        {
+            var tDocs = Datos.HojaDocMaestroAsync();
+            var tCompletos = Datos.DocumentosCompletadosAsync();
+            var tReqs = Datos.HojaRequerimientosAsync();
+            var tCambios = Datos.UltimosCambiosAsync();
+            await Task.WhenAll(tDocs, tCompletos, tReqs, tCambios);
+            cambios = tCambios.Result;
+            documentos = tDocs.Result.Concat(tCompletos.Result).OrderBy(d => d.Codigo).ToList();
+            filas = tReqs.Result;
+        }
+        catch (Exception ex) { error = "No se pudieron leer los datos: " + ex.Message; }
+    }
+
+    private UltimosCambios cambios = UltimosCambios.Vacio;   // quién hizo el último cambio de cada requerimiento
+
+    // Marca / desmarca "Realizado" directo en la base, sin entrar al documento.
+    private async Task Alternar(RequerimientoFila r)
+    {
+        var nuevo = r.Realizado != "Sí";
+        ocupados.Add(r.Id);
+        try
+        {
+            await Datos.MarcarRealizadoAsync(r.Id, nuevo);
+            r.Realizado = nuevo ? "Sí" : "No";
+            error = null;
+            try { cambios = await Datos.UltimosCambiosAsync(); } catch { }
+        }
+        catch (Exception ex) { error = $"No se pudo actualizar {r.Id}: {ex.Message}"; }
+        finally { ocupados.Remove(r.Id); }
+    }
+
+    // Abre el PDF de la norma en la página de la cláusula; si no hay archivo, abre el buscador.
+    private void AbrirNorma(RequerimientoFila r)
+    {
+        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            Buscador.Abrir(r.Clausula);
+    }
+
+    // Si se llega desde Doc Maestro (clic en un documento), se filtra por ese documento.
+    protected override void OnParametersSet() => docFiltro = Codigo?.ToString() ?? "";
+
+    // Todos / pendientes / realizados. Va en la dirección (?ver=realizados) para que Regresar lo recuerde.
+    [SupplyParameterFromQuery(Name = "ver")] public string? Ver { get; set; }
+
+    private static readonly (string Clave, string Texto)[] Vistas =
+        { ("", "Todos"), ("pendientes", "Pendientes"), ("realizados", "Realizados") };
+
+    private string VistaActual => Ver is "pendientes" or "realizados" ? Ver : "";
+
+    private void ElegirVista(string clave) => Ir(docFiltro, clave);
+
+    // ---- Buscador: sugiere documentos y requerimientos de esta hoja ----
+    private string? ChipDocumento =>
+        documentos.FirstOrDefault(d => d.Codigo.ToString() == docFiltro) is { } d ? $"{d.Codigo} · {d.Documento}" : null;
+
+    private IEnumerable<BuscadorSugerencias.Grupo> Sugerir(string texto)
+    {
+        texto = texto.Trim();
+        bool Tiene(string? v) => !string.IsNullOrEmpty(v) && v.Contains(texto, StringComparison.OrdinalIgnoreCase);
+
+        if (docFiltro == "")
+            yield return new("Documentos", documentos
+                .Where(d => texto == "" || d.Codigo.ToString() == texto || Tiene(d.Documento))
+                .OrderBy(d => d.Codigo)
+                .Select(d => new BuscadorSugerencias.Sugerencia(d.Documento, d.Codigo.ToString(), d.Codigo.ToString(), Tipo: "doc"))
+                .ToList());
+
+        if (texto != "" && filas is not null)
+            yield return new("Requerimientos", filas
+                .Where(r => (docFiltro == "" || r.CodigoMaestro.ToString() == docFiltro)
+                            && (Tiene(r.Id) || Tiene(r.Clausula) || Tiene(r.Requisito)))
+                .Take(8)
+                .Select(r => new BuscadorSugerencias.Sugerencia(r.Requisito ?? "", r.Id, r.Id, r.Clausula))
+                .ToList());
+    }
+
+    private void Elegir(BuscadorSugerencias.Sugerencia s)
+    {
+        if (s.Tipo == "doc")
+        {
+            busqueda.Texto = "";
+            ElegirDocumento(s.Valor);
+        }
+        else busqueda.Texto = s.Valor;
+    }
+
+    // El documento elegido va en la dirección (requerimientos/8), así el botón Regresar lo recuerda.
+    private void ElegirDocumento(string valor) => Ir(valor, VistaActual);
+
+    private void Ir(string documento, string vista)
+    {
+        var ruta = documento == "" ? "requerimientos" : $"requerimientos/{documento}";
+        if (vista != "") ruta += $"?ver={vista}";
+        Nav.NavigateTo(ruta, replace: true);
+    }
+}

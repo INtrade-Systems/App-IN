@@ -1,0 +1,56 @@
+@* Lista desplegable propia. Sustituye al <select> nativo: en pantallas extendidas (otra escala de Windows)
+   la lista nativa de WebView2 se abre lejos de su botón. Esta se dibuja en HTML, pegada al botón. *@
+
+<div class="desplegable @(Compacto ? "compacto" : "")">
+    <button type="button" class="desplegable-boton" @onclick="@(() => abierto = !abierto)">
+        <span class="desplegable-texto">
+            @if (Elegida is { } e)
+            {
+                @if (e.Clase is not null) { <span class="@e.Clase">@e.Texto</span> }
+                else { @e.Texto }
+            }
+            else
+            {
+                <span class="tenue">@(string.IsNullOrEmpty(Valor) ? Vacio : Valor)</span>
+            }
+        </span>
+        <Icono Nombre="flecha" />
+    </button>
+
+    @if (abierto)
+    {
+        <div class="capa" @onclick="@(() => abierto = false)"></div>
+        <div class="desplegable-panel">
+            @foreach (var o in Opciones)
+            {
+                var opcion = o;
+                <button type="button" class="selector-opcion @(Igual(opcion.Valor, Valor) ? "elegida" : "")" @onclick="@(() => Elegir(opcion.Valor))">
+                    @if (opcion.Clase is not null) { <span class="@opcion.Clase">@opcion.Texto</span> }
+                    else { @opcion.Texto }
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    public sealed record Opcion(string Valor, string Texto, string? Clase = null);
+
+    [Parameter, EditorRequired] public IReadOnlyList<Opcion> Opciones { get; set; } = Array.Empty<Opcion>();
+    [Parameter] public string? Valor { get; set; }
+    [Parameter] public EventCallback<string?> ValorChanged { get; set; }
+    [Parameter] public string Vacio { get; set; } = "(elegir)";
+    [Parameter] public bool Compacto { get; set; }
+
+    private bool abierto;
+
+    private Opcion? Elegida => Opciones.FirstOrDefault(o => Igual(o.Valor, Valor));
+
+    private static bool Igual(string? a, string? b) => (a ?? "") == (b ?? "");
+
+    private async Task Elegir(string valor)
+    {
+        abierto = false;
+        await ValorChanged.InvokeAsync(valor == "" ? null : valor);
+    }
+}

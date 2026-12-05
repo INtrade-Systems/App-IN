@@ -1,0 +1,12 @@
+# Lo que genera la compilación
+bin/
+obj/
+.vs/
+*.user
+
+# Configuración real de cada equipo: trae la contraseña del correo y la conexión
+appsettings.json
+appsettings.*.json
+
+# Respaldos de la base de datos
+*.bak

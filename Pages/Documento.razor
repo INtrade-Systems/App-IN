@@ -1,0 +1,608 @@
+@page "/nuevo"
+@page "/documento/{Codigo:int}"
+@using System.Text.RegularExpressions
+@inject ITrackInDatos Datos
+@inject NavigationManager Nav
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+@inject Sesion Sesion
+
+@* Una sola pantalla para crear y para editar un documento con sus requerimientos. *@
+
+<div class="pagina-form">
+@if (!Sesion.PuedeEditar)
+{
+    <h1>Documento</h1>
+    <div class="error">Tu rol es <b>Consulta</b>: puedes ver la información, pero no crear ni editar documentos.</div>
+    <p><a class="btn-sec" href="docmaestro">Ir a Doc Maestro</a></p>
+}
+else if (cargando)
+{
+    <p>Cargando...</p>
+}
+else if (doc is null)
+{
+    <h1>Documento</h1>
+    <div class="error">@(mensaje ?? $"No existe el documento {Codigo}.")</div>
+}
+else
+{
+    <div class="encabezado">
+        <div>
+            <h1>
+                @if (EsNuevo) { <text>Nuevo <span class="acento">documento</span></text> }
+                else { @nombreOriginal }
+                @if (!EsNuevo && Completo) { <span class="pill verde punto etiqueta-titulo">Completado</span> }
+            </h1>
+            <p class="ayuda">
+                @if (EsNuevo) { <text>Registra un documento maestro y sus requerimientos.</text> }
+                else { <text>Código @doc.Codigo · datos y requerimientos del documento.</text> }
+            </p>
+        </div>
+        @if (!EsNuevo)
+        {
+            <div class="acciones">
+                @if (!Completo) { <a class="btn-sec" href="requerimientos/@doc.Codigo">Ver en Requerimientos</a> }
+                @if (Completo)
+                {
+                    <a class="btn-sec" href="docmaestro?doc=@doc.Codigo"><Icono Nombre="listo" /> Ver en Doc Maestro</a>
+                }
+                @if (Sesion.EsAdmin)
+                {
+                    <button class="btn-peligro-sec" @onclick="@(() => confirmarBorrado = true)"><Icono Nombre="basura" /> Eliminar</button>
+                }
+            </div>
+        }
+    </div>
+
+    @if (!EsNuevo && Reales.Count > 0)
+    {
+        var total = Reales.Count;
+        var hechos = Reales.Count(r => r.Realizado);
+        var pct = 100m * hechos / total;
+        <div class="tarjeta progreso">
+            <div>
+                <strong>@hechos de @total</strong> requerimientos realizados
+                <span class="tenue">· @pct.ToString("0.#")%</span>
+            </div>
+            <div class="barra ancha"><div style="width:@(pct.ToString(CultureInfo.InvariantCulture))%"></div></div>
+        </div>
+    }
+
+    @* ---------------- 1. Documento ---------------- *@
+    <section class="tarjeta">
+        <h2>Documento</h2>
+        <div class="rejilla">
+            <label class="c3">Nombre del documento
+                <input @bind="doc.Nombre" placeholder="Ej. Gestión de Cambios" />
+            </label>
+            <label>Código
+                <input type="number" min="1" @bind="doc.Codigo" disabled="@(!EsNuevo && !Sesion.EsAdmin)"
+                       title="@(!EsNuevo && !Sesion.EsAdmin ? "Solo el Administrador cambia el código de un documento" : null)" />
+            </label>
+
+            <div class="campo c2">
+                <span class="etiqueta">Categoría</span>
+                <Desplegable Opciones="opcionesCategoria" @bind-Valor="doc.Categoria" Vacio="(sin categoría)" />
+            </div>
+            <label>Orden de elaboración
+                <input type="number" step="0.1" @bind="doc.Orden" />
+            </label>
+            <div class="campo">
+                <span class="etiqueta">Prioridad</span>
+                <Segmentado Opciones="prioridades" @bind-Valor="doc.Prioridad" />
+            </div>
+
+            <div class="campo c2">
+                <span class="etiqueta">Tipo</span>
+                <Segmentado Opciones="tipos" @bind-Valor="doc.Tipo" />
+            </div>
+            <div class="campo c2">
+                <span class="etiqueta">Normas que cubre</span>
+                <div class="normas">
+                    <button type="button" class="chip-norma @(doc.Iso20000 ? "activa" : "")" @onclick="@(() => CambiarNorma20(!doc.Iso20000))">
+                        @if (doc.Iso20000) { <Icono Nombre="listo" /> } ISO 20000
+                    </button>
+                    <button type="button" class="chip-norma @(doc.Iso27001 ? "activa" : "")" @onclick="@(() => CambiarNorma27(!doc.Iso27001))">
+                        @if (doc.Iso27001) { <Icono Nombre="listo" /> } ISO 27001
+                    </button>
+                </div>
+                <span class="nota">@TextoNormas</span>
+            </div>
+
+            <label class="c2">Descripción
+                <textarea rows="2" @bind="doc.Descripcion" placeholder="¿De qué trata el documento?"></textarea>
+            </label>
+            <label class="c2">Comentarios
+                <textarea rows="2" @bind="doc.Comentarios" placeholder="Notas internas (opcional)"></textarea>
+            </label>
+
+            <div class="campo c4">
+                <span class="etiqueta">Archivo del documento</span>
+                <div class="fila-archivo">
+                    <input @bind="RutaPdf" placeholder="Ruta del archivo" />
+                    <button type="button" class="btn-sec" @onclick="ExaminarPdf">Examinar...</button>
+                    @if (Plantillas.Configurada && string.IsNullOrWhiteSpace(doc.ArchivoPdf))
+                    {
+                        <button type="button" class="btn-sec" title="Crea el archivo del documento a partir de la plantilla oficial" @onclick="CrearDesdePlantilla"><Icono Nombre="mas" /> Crear desde plantilla</button>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(doc.ArchivoPdf))
+                    {
+                        <button type="button" class="btn-sec" @onclick="AbrirPdf"><Icono Nombre="documento" /> Abrir</button>
+                    }
+                </div>
+                <span class="nota">Se abre desde Doc Maestro y desde Estatus, al dar clic en una sección.</span>
+            </div>
+        </div>
+    </section>
+
+    @* ---------------- 2. Requerimientos ---------------- *@
+    <section class="tarjeta">
+        <div class="tarjeta-cabecera">
+            <h2>Requerimientos <span class="contador">@Reales.Count</span></h2>
+            <div class="acciones">
+                @if (Reales.Any(r => !r.Realizado))
+                {
+                    <button type="button" class="btn-sec" @onclick="MarcarTodos"><Icono Nombre="listo" /> Marcar todos como realizados</button>
+                }
+            </div>
+        </div>
+
+        <table class="formulario">
+            <colgroup>
+                <col style="width:7.5rem" />
+                <col style="width:6rem" />
+                <col />
+                @if (AmbasNormas) { <col style="width:11.5rem" /> }
+                <col style="width:5rem" />
+                <col style="width:13rem" />
+                <col style="width:4.5rem" />
+                <col style="width:2.6rem" />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Cláusula</th>
+                    <th>Requisito ISO</th>
+                    @if (AmbasNormas) { <th>Norma</th> }
+                    <th class="centro">Realizado</th>
+                    <th>Resultado</th>
+                    <th class="centro" title="Evidencia, responsable y dónde se cumple">Detalle</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var req in doc.Requerimientos)
+                {
+                    var r = req;
+                    <tr class="@(r.Realizado ? "hecho" : "")" @key="r">
+                        <td>
+                            <input @bind="r.Id" @bind:after="@(() => r.IdAutomatico = false)" disabled="@r.Existente"
+                                   title="@(r.Existente ? "El ID de un requerimiento guardado no se puede cambiar" : "Se propone solo; puedes cambiarlo")" />
+                        </td>
+                        <td><input @bind="r.Clausula" placeholder="8.7.1" /></td>
+                        <td><textarea class="auto" rows="1" @bind="r.Requisito" placeholder="Texto del requisito"></textarea></td>
+                        @if (AmbasNormas)
+                        {
+                            <td><Segmentado Opciones="normas" Valor="@r.Norma" ValorChanged="@(v => CambiarNormaFila(r, v ?? NormaPorDefecto))" /></td>
+                        }
+                        <td class="centro">
+                            <label class="switch" title="Realizado">
+                                <input type="checkbox" @bind="r.Realizado" /><span></span>
+                            </label>
+                        </td>
+                        <td>
+                            <Desplegable Compacto="true" Opciones="@OpcionesResultado(r)" Valor="@r.Resultado"
+                                         ValorChanged="@(v => CambiarResultado(r, v))" Vacio="(sin evaluar)" />
+                        </td>
+                        <td class="centro">
+                            <button type="button" class="btn-detalle @(r.Expandido ? "abierto" : "")" title="Ver / ocultar detalle"
+                                    @onclick="@(() => r.Expandido = !r.Expandido)">
+                                <Icono Nombre="flecha" />
+                                @if (r.TieneDetalle) { <span class="punto-datos"></span> }
+                            </button>
+                        </td>
+                        <td><button type="button" class="quitar" title="Quitar requerimiento" @onclick="@(() => Quitar(r))">✕</button></td>
+                    </tr>
+                    @if (r.Expandido)
+                    {
+                        <tr class="detalle" @key="@(r.GetHashCode() + "-d")">
+                            <td colspan="@Columnas">
+                                <div class="rejilla-detalle">
+                                    <div class="grupo">
+                                        <h3>Qué se espera</h3>
+                                        <label>Evidencia esperada<input @bind="r.EvidenciaEsperada" placeholder="Ej. Procedimiento aprobado." /></label>
+                                        <div class="dos">
+                                            <label>Tipo de evidencia<input @bind="r.TipoEvidencia" placeholder="Documento / Registro" /></label>
+                                            <label>Responsable sugerido<input @bind="r.Responsable" placeholder="Ej. Líder del SGS" /></label>
+                                        </div>
+                                        <div class="campo">
+                                            <span class="etiqueta">Criticidad</span>
+                                            <Segmentado Opciones="prioridades" @bind-Valor="r.Criticidad" PermitirVacio="true" />
+                                        </div>
+                                    </div>
+                                    <div class="grupo">
+                                        <h3>Dónde se cumple <span class="tenue">(evaluación)</span></h3>
+                                        <div class="dos ancho-pagina">
+                                            <label>Sección del documento que lo cubre
+                                                <input @bind="r.Seccion" placeholder="Ej. 5. Roles; 8. Matriz RACI" />
+                                            </label>
+                                            <div class="campo">
+                                                <span class="etiqueta">Página</span>
+                                                <div class="pagina-abrir">
+                                                    <input type="number" min="1" @bind="r.PaginaDocumento" />
+                                                    <button type="button" class="btn-icono abrir-pagina" title="Abrir el archivo del documento en esta página"
+                                                            disabled="@(r.PaginaDocumento is null)" @onclick="@(() => AbrirPagina(r))"><Icono Nombre="documento" /></button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <label>Comentario de la evaluación
+                                            <textarea rows="2" @bind="r.Comentario" placeholder="Por qué cumple o qué le falta"></textarea>
+                                        </label>
+                                    </div>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+        <button type="button" class="secundario" @onclick="AgregarFila">+ Agregar requerimiento</button>
+    </section>
+
+    <div class="barra-guardar">
+        @if (mensaje is not null) { <div class="error">@mensaje</div> }
+        <div class="botones">
+            <button class="btn-naranja grande" disabled="@guardando" @onclick="Guardar">
+                @(guardando ? "Guardando..." : EsNuevo ? "Guardar documento" : "Guardar cambios")
+            </button>
+            <a class="btn-sec" href="docmaestro">Cancelar</a>
+            <span class="tenue">@Reales.Count requerimiento(s) · @Reales.Count(r => r.Realizado) realizado(s)</span>
+        </div>
+    </div>
+
+
+    <Confirmar @bind-Visible="confirmarBorrado" Titulo="Eliminar documento" Ocupado="borrando" OnConfirmar="Eliminar">
+        Se eliminará <b>@nombreOriginal</b> (código @codigoOriginal) con sus <b>@doc.Requerimientos.Count(r => r.Existente) requerimientos</b>
+        y sus evaluaciones.<br />Esta acción no se puede deshacer.
+    </Confirmar>
+
+    @if (ocupadoPor is not null)
+    {
+        <div class="modal-fondo" @onclick="@(() => ocupadoPor = null)"></div>
+        <div class="modal" role="dialog">
+            <h2>El código @doc.Codigo ya existe</h2>
+            <div class="modal-texto">
+                Lo tiene <b>@ocupadoPor</b>. @if (Sesion.EsAdmin) { <text>¿Quieres recorrer los demás documentos o prefieres que sea el código <b>@CodigoAlterno</b>?</text> } else { <text>¿Prefieres que sea el código <b>@CodigoAlterno</b>?</text> }
+            </div>
+            <div class="modal-acciones">
+                <button class="btn-sec" disabled="@guardando" @onclick="@(() => ocupadoPor = null)">Cancelar</button>
+                <button class="btn-sec" disabled="@guardando" @onclick="UsarAlterno">Usar el código @CodigoAlterno</button>
+                @if (Sesion.EsAdmin)
+                {
+                    <button class="btn-naranja" disabled="@guardando" @onclick="@(() => GuardarYa(true))">Recorrer los demás</button>
+                }
+            </div>
+        </div>
+    }
+}
+</div>
+
+@code {
+    [Parameter] public int? Codigo { get; set; }
+
+    private bool EsNuevo => Codigo is null;
+
+    private DocumentoEdicion? doc;
+    private string nombreOriginal = "";
+    private HashSet<string> idsBase = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<Desplegable.Opcion> opcionesCategoria = Array.Empty<Desplegable.Opcion>();
+    private bool cargando = true, guardando, borrando, confirmarBorrado;
+    private string? mensaje, avisoNormas;
+
+    private int codigoOriginal;     // al editar: el código con el que se abrió
+    private int siguiente;          // el código que sigue (si hay 38 documentos, 39)
+    private string? ocupadoPor;     // nombre del documento que ya tiene el código elegido (abre la pregunta)
+
+    // El siguiente código libre después del más alto (si el más alto es 39, el 40).
+    private int CodigoAlterno => siguiente;
+
+    private static readonly string[] tipos = { "Manual", "Política", "Plan", "Procedimiento", "Formato" };
+    private static readonly string[] prioridades = { "Alta", "Media", "Baja" };
+    private static readonly string[] normas = { "ISO 20000", "ISO 27001" };
+
+    private static readonly Desplegable.Opcion[] resultados =
+    {
+        new("", "(sin evaluar)", "tenue"),
+        new("🟢 Cumple", "Cumple", "pill verde punto"),
+        new("🟡 Parcial", "Parcial", "pill amarilla punto"),
+        new("🟡 Pendiente de evidencia", "Pendiente de evidencia", "pill amarilla punto"),
+        new("🔴 No cumple", "No cumple", "pill roja punto"),
+    };
+
+    // Filas que cuentan (las nuevas totalmente vacías no se guardan).
+    private List<RequerimientoEdicion> Reales => doc!.Requerimientos.Where(r => !Ignorable(r)).ToList();
+
+    private static bool Ignorable(RequerimientoEdicion r) =>
+        !r.Existente && r.EstaVacio && (r.IdAutomatico || string.IsNullOrWhiteSpace(r.Id));
+
+    private bool AmbasNormas => doc!.Iso20000 && doc.Iso27001;
+    private int Columnas => AmbasNormas ? 8 : 7;
+
+    // Si el documento cubre una sola norma, todos sus requerimientos son de esa norma.
+    private string? NormaUnica => doc!.Iso20000 == doc.Iso27001 ? null : doc.Iso20000 ? "ISO 20000" : "ISO 27001";
+    private string NormaPorDefecto => NormaUnica ?? "ISO 20000";
+
+    private string TextoNormas =>
+        avisoNormas ?? (AmbasNormas ? "Cubre las dos: elige la norma de cada requerimiento en su fila."
+                       : NormaUnica is { } n ? $"Todos los requerimientos se guardan como {n}."
+                       : "Elige al menos una norma.");
+
+    // ---------------- Cargar ----------------
+
+    protected override async Task OnParametersSetAsync()
+    {
+        cargando = true;
+        mensaje = avisoNormas = null;
+        try
+        {
+            var tCategorias = Datos.CategoriasAsync();
+            var tIds = Datos.IdsRequerimientosAsync();
+            await Task.WhenAll(tCategorias, tIds);
+            opcionesCategoria = new[] { new Desplegable.Opcion("", "(sin categoría)", "tenue") }
+                .Concat(tCategorias.Result.Select(c => new Desplegable.Opcion(c, c))).ToList();
+            idsBase = new HashSet<string>(tIds.Result, StringComparer.OrdinalIgnoreCase);
+
+            var (codigo, orden) = await Datos.SiguientesAsync();   // el siguiente código y orden libres
+            siguiente = codigo;
+            if (EsNuevo)
+            {
+                doc = new DocumentoEdicion { Codigo = codigo, Orden = orden };
+                AgregarFila();
+            }
+            else
+            {
+                doc = await Datos.DocumentoAsync(Codigo!.Value);
+                if (doc is not null) Preparar(doc);
+            }
+        }
+        catch (Exception ex)
+        {
+            mensaje = "No se pudo leer la base: " + ex.Message;
+        }
+        cargando = false;
+    }
+
+    private void Preparar(DocumentoEdicion d)
+    {
+        nombreOriginal = d.Nombre;
+        codigoOriginal = d.Codigo;
+        foreach (var r in d.Requerimientos)
+            r.Criticidad = string.IsNullOrWhiteSpace(r.Criticidad) ? null : r.Criticidad.Trim().TrimEnd('.');
+
+        // Si hay requerimientos de una norma que el documento no tiene marcada, se marca (para no cambiarlos sin avisar).
+        var faltan = new List<string>();
+        if (!d.Iso20000 && d.Requerimientos.Any(r => r.Norma == "ISO 20000")) { d.Iso20000 = true; faltan.Add("ISO 20000"); }
+        if (!d.Iso27001 && d.Requerimientos.Any(r => r.Norma == "ISO 27001")) { d.Iso27001 = true; faltan.Add("ISO 27001"); }
+        if (faltan.Count > 0)
+            avisoNormas = $"Se marcó {string.Join(" y ", faltan)} porque tiene requerimientos de esa norma.";
+    }
+
+    // ---------------- Normas ----------------
+
+    private void CambiarNorma20(bool valor) { if (PuedeQuitar("ISO 20000", valor)) { doc!.Iso20000 = valor; AplicarNormaUnica(); } }
+    private void CambiarNorma27(bool valor) { if (PuedeQuitar("ISO 27001", valor)) { doc!.Iso27001 = valor; AplicarNormaUnica(); } }
+
+    // Una norma no se puede quitar mientras el documento tenga requerimientos guardados de esa norma:
+    // un requerimiento ANN-/ISM- es de ISO 27001 y uno REQ- de ISO 20000, no se les puede cambiar la norma.
+    private bool PuedeQuitar(string norma, bool valor)
+    {
+        if (valor) return true;
+        var n = doc!.Requerimientos.Count(r => r.Existente && r.Norma == norma);
+        if (n == 0) return true;
+        avisoNormas = $"No se puede quitar {norma}: el documento tiene {n} requerimiento(s) de esa norma.";
+        return false;
+    }
+
+    private void AplicarNormaUnica()
+    {
+        avisoNormas = null;
+        if (NormaUnica is not { } unica) return;
+        foreach (var r in doc!.Requerimientos.Where(r => r.Norma != unica))
+            CambiarNormaFila(r, unica);
+    }
+
+    private void CambiarNormaFila(RequerimientoEdicion r, string norma)
+    {
+        r.Norma = norma;
+        if (r.IdAutomatico && !r.Existente) r.Id = SiguienteId(norma, r);
+    }
+
+    // ---------------- Filas ----------------
+
+    // Propone el siguiente ID libre: REQ-#### para ISO 20000 e ISM-#### para ISO 27001.
+    private string SiguienteId(string norma, RequerimientoEdicion? excepto = null)
+    {
+        var prefijo = norma == "ISO 27001" ? "ISM" : "REQ";
+        var patron = new Regex($"^{prefijo}-(\\d+)$", RegexOptions.IgnoreCase);
+        var max = idsBase.Concat(doc!.Requerimientos.Where(r => r != excepto).Select(r => r.Id))
+            .Select(id => patron.Match(id ?? ""))
+            .Where(m => m.Success)
+            .Select(m => int.Parse(m.Groups[1].Value))
+            .DefaultIfEmpty(0).Max();
+        return $"{prefijo}-{max + 1:0000}";
+    }
+
+    private RequerimientoEdicion NuevaFila()
+    {
+        var r = new RequerimientoEdicion { Norma = NormaPorDefecto, IdAutomatico = true };
+        r.Id = SiguienteId(r.Norma);
+        return r;
+    }
+
+    private void AgregarFila() => doc!.Requerimientos.Add(NuevaFila());
+
+    private void Quitar(RequerimientoEdicion r) => doc!.Requerimientos.Remove(r);
+
+    private void MarcarTodos()
+    {
+        foreach (var r in Reales) r.Realizado = true;
+    }
+
+    private IReadOnlyList<Desplegable.Opcion> OpcionesResultado(RequerimientoEdicion r) =>
+        string.IsNullOrEmpty(r.Resultado) || resultados.Any(o => o.Valor == r.Resultado)
+            ? resultados
+            : resultados.Append(new Desplegable.Opcion(r.Resultado, Estilo.TextoResultado(r.Resultado), Estilo.Resultado(r.Resultado) + " punto")).ToList();
+
+    private void CambiarResultado(RequerimientoEdicion r, string? valor)
+    {
+        r.Resultado = valor;
+        if (valor is not null) r.Realizado = Estilo.EsCumple(valor);                 // cumple = realizado; parcial o pendiente = no realizado
+        if (valor is not null && string.IsNullOrWhiteSpace(r.Seccion)) r.Expandido = true;   // pide "dónde se cumple"
+    }
+
+    // ---------------- Archivo del documento (PDF, Word, Excel...) ----------------
+
+    // En la base se guarda como "file:///C:/..."; en pantalla se muestra como ruta normal.
+    private string RutaPdf
+    {
+        get => Uri.TryCreate(doc!.ArchivoPdf, UriKind.Absolute, out var u) && u.IsFile ? u.LocalPath : doc.ArchivoPdf ?? "";
+        set
+        {
+            var t = (value ?? "").Trim().Trim('"');
+            doc!.ArchivoPdf = t == "" ? null : Uri.TryCreate(t, UriKind.Absolute, out var u) ? u.AbsoluteUri : t;
+        }
+    }
+
+    // Copia la plantilla oficial a la carpeta de documentos con el nombre "código - nombre" y la deja ligada.
+    private void CrearDesdePlantilla()
+    {
+        try
+        {
+            var archivo = Plantillas.Crear(doc!.Codigo, doc.Nombre);
+            doc.ArchivoPdf = new Uri(archivo).AbsoluteUri;
+            Avisos.Exito("Archivo creado desde la plantilla. Guarda el documento para conservar la liga.");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(archivo) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Avisos.Error(ex.Message); }
+    }
+
+    private void ExaminarPdf()
+    {
+        var ruta = Buscador.ElegirPdf("Archivo del documento");
+        if (ruta is not null) doc!.ArchivoPdf = ruta;
+    }
+
+    // Abre el archivo del documento justo en la página donde se cumple este requerimiento.
+    private void AbrirPagina(RequerimientoEdicion r)
+    {
+        if (string.IsNullOrWhiteSpace(doc!.ArchivoPdf))
+            Avisos.Error("Primero agrega el archivo del documento (arriba, en \"Archivo del documento\").");
+        else if (!Buscador.AbrirPdf(doc.ArchivoPdf, r.PaginaDocumento))
+            Avisos.Error("No se encontró el archivo del documento en su ruta.");
+    }
+
+    private void AbrirPdf()
+    {
+        if (!Buscador.AbrirPdf(doc!.ArchivoPdf, null))
+            Avisos.Error("No se encontró el archivo en esa ruta.");
+    }
+
+    // ---------------- Guardar / eliminar ----------------
+
+    private string? Validar()
+    {
+        if (doc!.Codigo <= 0) return "El código debe ser mayor a 0.";
+        if (string.IsNullOrWhiteSpace(doc.Nombre)) return "Escribe el nombre del documento.";
+        if (!doc.Iso20000 && !doc.Iso27001) return "Marca al menos una norma.";
+
+        for (var i = 0; i < doc.Requerimientos.Count; i++)
+            if (string.IsNullOrWhiteSpace(doc.Requerimientos[i].Id))
+                return $"Falta el ID del requerimiento de la fila {i + 1}.";
+
+        var ids = doc.Requerimientos.Select(r => r.Id.Trim().ToUpperInvariant()).ToList();
+        var repetido = ids.GroupBy(x => x).FirstOrDefault(g => g.Count() > 1);
+        if (repetido is not null) return $"El ID {repetido.Key} está repetido en la lista.";
+
+        var enOtro = doc.Requerimientos.FirstOrDefault(r => !r.Existente && idsBase.Contains(r.Id.Trim()));
+        if (enOtro is not null) return $"El ID {enOtro.Id} ya existe en otro documento. Usa otro.";
+        return null;
+    }
+
+    private async Task Guardar()
+    {
+        mensaje = null;
+        AplicarNormaUnica();
+        doc!.Requerimientos.RemoveAll(Ignorable);
+        mensaje = Validar();
+        if (mensaje is not null) return;
+
+        // El código puede ser cualquiera del 1 al siguiente libre (también uno que quedó libre al eliminar un documento).
+        if (doc.Codigo < 1 || doc.Codigo > siguiente)
+        {
+            mensaje = $"El código debe ser del 1 al {siguiente}.";
+            return;
+        }
+
+        if (EsNuevo || doc.Codigo != codigoOriginal)
+        {
+            try { ocupadoPor = await Datos.NombreDocumentoAsync(doc.Codigo); }
+            catch (Exception ex) { mensaje = "No se pudo revisar el código: " + ex.Message; return; }
+            if (ocupadoPor is not null) return;   // está ocupado: se abre la pregunta (recorrer o usar el siguiente)
+        }
+        await GuardarYa(false);   // código libre: se guarda ahí sin mover a nadie
+    }
+
+    // "Usar el código 40": se guarda con el siguiente código libre.
+    private async Task UsarAlterno()
+    {
+        doc!.Codigo = CodigoAlterno;
+        await GuardarYa(false);
+    }
+
+    // Guarda y regresa a Doc Maestro, justo en la fila del documento.
+    private async Task GuardarYa(bool recorrer)
+    {
+        guardando = true;
+        try
+        {
+            int codigoFinal;
+            if (EsNuevo)
+            {
+                await Datos.GuardarDocumentoAsync(doc!, recorrer);
+                codigoFinal = doc!.Codigo;
+            }
+            else codigoFinal = await Datos.ActualizarDocumentoAsync(doc!, codigoOriginal, recorrer);
+
+            ocupadoPor = null;
+            var completo = doc!.Requerimientos.Count > 0 && doc.Requerimientos.All(r => r.Realizado);
+            Avisos.Exito(completo ? "Documento guardado. Está al 100%: ya cuenta como completado."
+                         : EsNuevo ? "Documento guardado." : "Cambios guardados.");
+            Nav.NavigateTo($"docmaestro?doc={codigoFinal}");
+        }
+        catch (Exception ex)
+        {
+            ocupadoPor = null;
+            mensaje = "La base no aceptó los cambios: " + ex.Message;
+        }
+        finally { guardando = false; }
+    }
+
+    private bool Completo => doc!.Requerimientos.Count > 0 && doc.Requerimientos.All(r => r.Existente && r.Realizado);
+
+    private async Task Eliminar()
+    {
+        borrando = true;
+        try
+        {
+            await Datos.EliminarDocumentoAsync(doc!.Codigo);
+            Nav.NavigateTo("docmaestro");
+        }
+        catch (Exception ex)
+        {
+            Avisos.Error("No se pudo eliminar: " + ex.Message);
+            confirmarBorrado = false;
+        }
+        finally { borrando = false; }
+    }
+}

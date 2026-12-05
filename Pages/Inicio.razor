@@ -1,0 +1,34 @@
+@page "/"
+@inject Sesion Sesion
+
+@* Pantalla de inicio: buscador general sobre toda la información del catálogo. *@
+
+<div class="inicio @(buscando ? "buscando" : "")">
+    <div class="inicio-titulo">
+        <h1>¿Qué <span class="acento">buscas</span>?</h1>
+        @if (!buscando)
+        {
+            <p class="ayuda">Documentos, requerimientos, cláusulas y evidencias de ISO 20000 e ISO 27001.</p>
+        }
+    </div>
+
+    <BuscadorGeneral @bind-Activo="buscando" />
+
+    @if (!buscando)
+    {
+        <div class="inicio-ejemplos">
+            <span class="tenue">Puedes buscar por:</span>
+            @foreach (var campo in campos)
+            {
+                <span class="ejemplo">@campo</span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private bool buscando;
+
+    private static readonly string[] campos =
+        { "Documento", "Código maestro", "ID de requerimiento", "Cláusula", "Requisito", "Norma", "Evidencia" };
+}

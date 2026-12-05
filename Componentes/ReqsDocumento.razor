@@ -1,0 +1,83 @@
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+
+@* Los requerimientos de UN documento, igual que en la hoja de Requerimientos (se despliega en Doc Maestro). *@
+
+@if (Filas.Count == 0)
+{
+    <span class="tenue">Este documento todavía no tiene requerimientos.</span>
+}
+else
+{
+    <table class="sub-tabla">
+        <thead>
+            <tr>
+                <th class="num-fila">#</th>
+                <th>ID</th>
+                <th>Cláusula</th>
+                <th>Requisito ISO</th>
+                <th>Realizado</th>
+                <th>Norma</th>
+                <th>Evidencia esperada</th>
+                <th>Dónde se cumple</th>
+                <th>Criticidad</th>
+                <th>Responsable</th>
+                <th>Modificó</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (r, i) in Filas.Select((r, i) => (r, i + 1)))
+            {
+                <tr @key="r.Id">
+                    <td class="num-fila">@i</td>
+                    <td><span class="pill azul">@r.Id</span></td>
+                    <td>
+                        <button class="enlace" title="@(r.PaginaNorma is null ? "Buscar el archivo de esta cláusula" : $"Abrir {r.Norma} en la página {r.PaginaNorma}")" @onclick="@(() => AbrirNorma(r))">@r.Clausula</button>
+                    </td>
+                    <td class="texto">@r.Requisito</td>
+                    <td>
+                        <button class="@Estilo.SiNo(r.Realizado) interruptor" disabled="@(ocupados.Contains(r.Id) || !Sesion.PuedeEditar)"
+                                title="@(r.Realizado == "Sí" ? "Clic para marcarlo como NO realizado" : "Clic para marcarlo como realizado")"
+                                @onclick="@(() => Alternar(r))">@r.Realizado</button>
+                    </td>
+                    <td><span class="pill gris">@r.Norma</span></td>
+                    <td class="texto">@r.EvidenciaEsperada</td>
+                    <td class="texto"><EnlaceEvidencia Fila="r" /></td>
+                    <td><span class="@Estilo.Prioridad(r.Criticidad)">@Estilo.Limpiar(r.Criticidad).TrimEnd('.')</span></td>
+                    <td>@r.Responsable</td>
+                    <td><QuienCambio Cambio="@Cambios.Requerimientos.GetValueOrDefault(r.Id)" Requerimiento="@r.Id" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter, EditorRequired] public List<RequerimientoFila> Filas { get; set; } = new();
+    [Parameter] public EventCallback OnCambio { get; set; }   // avisa al documento para recalcular su avance
+    [Parameter] public UltimosCambios Cambios { get; set; } = UltimosCambios.Vacio;
+
+    private readonly HashSet<string> ocupados = new();
+
+    private async Task Alternar(RequerimientoFila r)
+    {
+        var nuevo = r.Realizado != "Sí";
+        ocupados.Add(r.Id);
+        try
+        {
+            await Datos.MarcarRealizadoAsync(r.Id, nuevo);
+            r.Realizado = nuevo ? "Sí" : "No";
+            await OnCambio.InvokeAsync();
+        }
+        catch (Exception ex) { Avisos.Error($"No se pudo actualizar {r.Id}: {ex.Message}"); }
+        finally { ocupados.Remove(r.Id); }
+    }
+
+    private void AbrirNorma(RequerimientoFila r)
+    {
+        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            Buscador.Abrir(r.Clausula);
+    }
+}

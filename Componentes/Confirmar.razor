@@ -1,0 +1,29 @@
+@* Ventana para confirmar acciones que no se pueden deshacer (borrar). *@
+
+@if (Visible)
+{
+    <div class="modal-fondo" @onclick="Cancelar"></div>
+    <div class="modal" role="dialog">
+        <h2>@Titulo</h2>
+        <div class="modal-texto">@ChildContent</div>
+        <div class="modal-acciones">
+            <button class="btn-sec" disabled="@Ocupado" @onclick="Cancelar">Cancelar</button>
+            <button class="btn-peligro" disabled="@Ocupado" @onclick="OnConfirmar">@(Ocupado ? "Eliminando..." : TextoBoton)</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public string Titulo { get; set; } = "¿Seguro?";
+    [Parameter] public string TextoBoton { get; set; } = "Eliminar";
+    [Parameter] public bool Ocupado { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnConfirmar { get; set; }
+
+    private async Task Cancelar()
+    {
+        if (!Ocupado) await VisibleChanged.InvokeAsync(false);
+    }
+}

@@ -1,0 +1,241 @@
+@page "/liberacion"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject Avisos Avisos
+
+@* Liberación: pasos que sigue un documento con todos sus requerimientos cumplidos hasta publicarse,
+   y su estado (En proceso / Editable / Público / Obsoleto). *@
+
+<div class="titulo-pagina">
+    <div>
+        <h1>Liberación de <span class="acento">documentos</span></h1>
+        <p class="ayuda">Revisión, autorización, publicación y difusión de cada documento, con quién y cuándo.</p>
+    </div>
+</div>
+
+@if (error is not null) { <div class="error">@error</div> }
+
+<div class="lib-guia">
+    <button class="lib-guia-boton" @onclick="@(() => verGuia = !verGuia)" aria-expanded="@verGuia">
+        <b>¿Cómo funciona la liberación?</b> <span class="tenue chico">@(verGuia ? "Ocultar" : "Ver")</span>
+    </button>
+    @if (verGuia)
+    {
+        <p class="chico">Cuando un documento tiene <b>todos sus requerimientos realizados</b>, aparece en <b>Por liberar</b>. Ahí se marcan cuatro pasos, <b>en orden</b>. Cada paso queda guardado con el nombre de quien lo marcó, la fecha y un comentario opcional.</p>
+        <ol class="lib-guia-pasos">
+            @foreach (var paso in LiberacionDoc.Pasos)
+            {
+                <li><span class="paso-marca">@(Array.IndexOf(LiberacionDoc.Pasos, paso) + 1)</span><div><b>@paso</b><span class="chico">@LiberacionDoc.QueEs[paso]</span></div></li>
+            }
+        </ol>
+        <p class="chico tenue">Solo se puede desmarcar el último paso marcado, por si hubo un error. Estados del documento:
+            @foreach (var e in LiberacionDoc.Estados)
+            {
+                <span class="lib-guia-estado"><span class="estado-doc estado-@Clase(e)">@e</span> @LiberacionDoc.QueEsEstado[e]</span>
+            }
+        </p>
+    }
+</div>
+
+@if (docs is null)
+{
+    <p class="tenue">Cargando...</p>
+}
+else
+{
+    <div class="barra-herramientas">
+        <div class="vistas">
+            @foreach (var (clave, texto) in vistas)
+            {
+                <button class="@(vista == clave ? "elegida" : "")" @onclick="@(() => vista = clave)">@texto <span class="cuenta">@docs.Count(d => EnVista(d, clave))</span></button>
+            }
+        </div>
+        <div class="buscador">
+            <input placeholder="Buscar documento o código..." @bind="texto" @bind:event="oninput" />
+            <Icono Nombre="lupa" />
+        </div>
+    </div>
+
+    var lista = docs.Where(d => EnVista(d, vista))
+                    .Where(d => texto.Trim() == "" || d.Documento.Contains(texto.Trim(), StringComparison.OrdinalIgnoreCase) || d.Codigo.ToString() == texto.Trim())
+                    .OrderBy(d => d.Orden is null).ThenBy(d => d.Orden).ThenBy(d => d.Codigo).ToList();
+
+    @if (lista.Count == 0)
+    {
+        <div class="vacio">@(vista == "liberar" ? "No hay documentos con todos sus requerimientos cumplidos pendientes de liberar." : "No hay documentos en esta vista.")</div>
+    }
+
+    @foreach (var d in lista)
+    {
+        var marcados = pasos.Where(p => p.Codigo == d.Codigo).ToDictionary(p => p.Paso);
+        var ultimo = LiberacionDoc.Pasos.LastOrDefault(marcados.ContainsKey);
+        var siguiente = LiberacionDoc.Pasos.FirstOrDefault(p => !marcados.ContainsKey(p));
+        <div class="liberacion-doc" @key="d.Codigo">
+            <div class="liberacion-cabecera">
+                <span class="pill azul">@d.Codigo</span>
+                <a class="resultado-titulo" href="docmaestro?doc=@d.Codigo">@d.Documento</a>
+                <span class="estado-doc estado-@Clase(d.EstadoDocumento)" title="@LiberacionDoc.QueEsEstado.GetValueOrDefault(d.EstadoDocumento)">@d.EstadoDocumento</span>
+                <span class="resultado-meta">@d.Completados / @d.Requerimientos requerimientos</span>
+                @if (d.Completo)
+                {
+                    <span class="lib-avance @(siguiente is null ? "terminado" : "")">
+                        @(siguiente is null ? "Liberación terminada" : $"{marcados.Count} de {LiberacionDoc.Pasos.Length} pasos · sigue: {siguiente}")
+                    </span>
+                }
+                <span class="liberacion-estado">
+                    @if (Sesion.PuedeEditar && d.EstadoDocumento != "Público")
+                    {
+                        <Desplegable Compacto="true" Opciones="@OpcionesEstado(d)" Valor="@d.EstadoDocumento" ValorChanged="@(v => CambiarEstado(d, v))" />
+                    }
+                    else if (Sesion.EsAdmin && d.EstadoDocumento == "Público")
+                    {
+                        <button class="btn-sec chico" disabled="@ocupado" @onclick="@(() => CambiarEstado(d, "Obsoleto"))">Marcar obsoleto</button>
+                    }
+                </span>
+            </div>
+
+            @if (!d.Completo)
+            {
+                <div class="tenue chico">La liberación empieza cuando todos sus requerimientos estén realizados.</div>
+            }
+            else
+            {
+                <ol class="pasos">
+                    @foreach (var paso in LiberacionDoc.Pasos)
+                    {
+                        var hecho = marcados.GetValueOrDefault(paso);
+                        var puedeMarcar = hecho is null && paso == siguiente && Sesion.PuedeEditar && d.EstadoDocumento != "Obsoleto";
+                        <li class="paso @(hecho is not null ? "hecho" : paso == siguiente ? "siguiente" : "")">
+                            <span class="paso-marca">@(hecho is not null ? "✓" : (Array.IndexOf(LiberacionDoc.Pasos, paso) + 1).ToString())</span>
+                            <div class="paso-texto">
+                                <b>@paso</b>
+                                <span class="paso-desc">@LiberacionDoc.QueEs[paso]</span>
+                                @if (hecho is not null)
+                                {
+                                    <span class="paso-quien" title="@hecho.Usuario">Hecho por <b>@hecho.Nombre</b> el @hecho.Fecha.ToString("dd/MM/yyyy") a las @hecho.Fecha.ToString("HH:mm")</span>
+                                    @if (!string.IsNullOrWhiteSpace(hecho.Comentario)) { <span class="chico paso-comentario">“@hecho.Comentario”</span> }
+                                    @if (paso == ultimo && Sesion.PuedeEditar && d.EstadoDocumento != "Obsoleto")
+                                    {
+                                        <button class="enlace chico" disabled="@ocupado" @onclick="@(() => Desmarcar(d, paso))">Desmarcar</button>
+                                    }
+                                }
+                                else if (puedeMarcar)
+                                {
+                                    <button class="btn-naranja chico" disabled="@ocupado" @onclick="@(() => { porMarcar = (d, paso); comentario = ""; })">Marcar</button>
+                                }
+                                else
+                                {
+                                    <span class="tenue chico">@(paso == siguiente ? "Pendiente: es el siguiente paso" : "Pendiente")</span>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ol>
+            }
+        </div>
+    }
+}
+
+@if (porMarcar is { } pm)
+{
+    <div class="modal-fondo" @onclick="@(() => porMarcar = null)"></div>
+    <div class="modal form-modal" role="dialog">
+        <p class="ceja-modal">Paso @(Array.IndexOf(LiberacionDoc.Pasos, pm.Paso) + 1) de @LiberacionDoc.Pasos.Length · @pm.Doc.Codigo · @pm.Doc.Documento</p>
+        <h2>@pm.Paso</h2>
+        <div class="modal-texto">
+            <p><b>Qué es:</b> @LiberacionDoc.QueEs[pm.Paso]</p>
+            <p class="lib-confirma"><b>Al marcarlo:</b> @LiberacionDoc.Confirmas[pm.Paso]</p>
+            <p class="tenue chico">Quedará registrado a tu nombre (@Sesion.Nombre) con la fecha y hora de hoy. @(SiguienteDe(pm.Paso) is { } sig ? $"Después seguirá: {sig}." : "Con este paso termina la liberación.") Si te equivocas, puedes desmarcarlo mientras sea el último paso marcado.</p>
+        </div>
+        <label class="chico">Comentario (opcional)
+            <textarea rows="3" @bind="comentario" @bind:event="oninput" placeholder="Ej. Revisado en la junta del 4 de diciembre; acta 12."></textarea>
+        </label>
+        <div class="modal-acciones">
+            <button class="btn-sec" disabled="@ocupado" @onclick="@(() => porMarcar = null)">Cancelar</button>
+            <button class="btn-naranja" disabled="@ocupado" @onclick="Marcar">Sí, marcar @pm.Paso.ToLower()</button>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly (string Clave, string Texto)[] vistas =
+    {
+        ("liberar", "Por liberar"), ("publicados", "Publicados"), ("proceso", "En proceso"), ("obsoletos", "Obsoletos"), ("", "Todos"),
+    };
+
+    private List<DocMaestroFila>? docs;
+    private List<PasoLiberacion> pasos = new();
+    private string vista = "liberar", texto = "", comentario = "";
+    private (DocMaestroFila Doc, string Paso)? porMarcar;
+    private bool ocupado, verGuia = true;
+
+    private static string? SiguienteDe(string paso)
+    {
+        var i = Array.IndexOf(LiberacionDoc.Pasos, paso);
+        return i >= 0 && i + 1 < LiberacionDoc.Pasos.Length ? LiberacionDoc.Pasos[i + 1] : null;
+    }
+    private string? error;
+
+    protected override Task OnInitializedAsync() => Cargar();
+
+    private async Task Cargar()
+    {
+        try
+        {
+            var t1 = Datos.HojaDocMaestroAsync();
+            var t2 = Datos.DocumentosCompletadosAsync();
+            var t3 = Datos.LiberacionesAsync();
+            await Task.WhenAll(t1, t2, t3);
+            docs = t1.Result.Concat(t2.Result).ToList();
+            pasos = t3.Result;
+            error = null;
+        }
+        catch (Exception ex) { error = "No se pudieron leer los datos: " + ex.Message; }
+    }
+
+    private static bool EnVista(DocMaestroFila d, string vista) => vista switch
+    {
+        "liberar" => d.Completo && d.EstadoDocumento is "En proceso" or "Editable",
+        "publicados" => d.EstadoDocumento == "Público",
+        "proceso" => !d.Completo && d.EstadoDocumento != "Obsoleto",
+        "obsoletos" => d.EstadoDocumento == "Obsoleto",
+        _ => true
+    };
+
+    private static string Clase(string estado) => estado switch { "Público" => "publico", "Obsoleto" => "obsoleto", "Editable" => "editable", _ => "proceso" };
+
+    private IReadOnlyList<Desplegable.Opcion> OpcionesEstado(DocMaestroFila d)
+    {
+        var lista = new List<Desplegable.Opcion> { new("En proceso", "En proceso"), new("Editable", "Editable") };
+        if (Sesion.EsAdmin || d.EstadoDocumento == "Obsoleto") lista.Add(new("Obsoleto", "Obsoleto"));
+        return lista;
+    }
+
+    private Task Marcar() => porMarcar is { } pm
+        ? Hacer(() => Datos.MarcarPasoAsync(pm.Doc.Codigo, pm.Paso, comentario),
+                $"{pm.Doc.Documento}: «{pm.Paso}» quedó marcado a tu nombre." + (SiguienteDe(pm.Paso) is { } sig ? $" Sigue: {sig}." : " Liberación terminada."),
+                () => porMarcar = null)
+        : Task.CompletedTask;
+
+    private Task Desmarcar(DocMaestroFila d, string paso) =>
+        Hacer(() => Datos.DesmarcarPasoAsync(d.Codigo, paso), $"{paso}: desmarcado.");
+
+    private Task CambiarEstado(DocMaestroFila d, string? estado) =>
+        estado is null || estado == d.EstadoDocumento ? Task.CompletedTask
+            : Hacer(() => Datos.CambiarEstadoAsync(d.Codigo, estado), $"{d.Documento}: {estado}.");
+
+    private async Task Hacer(Func<Task> accion, string aviso, Action? alTerminar = null)
+    {
+        if (ocupado) return;
+        ocupado = true;
+        try
+        {
+            await accion();
+            alTerminar?.Invoke();
+            Avisos.Exito(aviso);
+            await Cargar();
+        }
+        catch (Exception ex) { Avisos.Error(ex.Message); }
+        finally { ocupado = false; }
+    }
+}

@@ -1,0 +1,19 @@
+@* Botones juntos para elegir una opción (Alta | Media | Baja). Sin listas que se abran: un clic y listo. *@
+
+<div class="segmentado">
+    @foreach (var o in Opciones)
+    {
+        var opcion = o;
+        <button type="button" class="@(opcion == Valor ? "elegido" : "")" @onclick="@(() => Elegir(opcion))">@opcion</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Opciones { get; set; } = Array.Empty<string>();
+    [Parameter] public string? Valor { get; set; }
+    [Parameter] public EventCallback<string?> ValorChanged { get; set; }
+    [Parameter] public bool PermitirVacio { get; set; }   // un segundo clic en la opción elegida la quita
+
+    private async Task Elegir(string opcion) =>
+        await ValorChanged.InvokeAsync(PermitirVacio && opcion == Valor ? null : opcion);
+}

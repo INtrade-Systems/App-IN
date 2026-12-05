@@ -1,0 +1,126 @@
+@inject ITrackInDatos Datos
+@inject IJSRuntime JS
+
+@* El nombre de quien hizo el último cambio. Al darle clic se abren los detalles: qué cambió, cuándo y quién. *@
+
+@if (Cambio is null)
+{
+    <span class="tenue">—</span>
+}
+else
+{
+    <button type="button" class="quien" @ref="boton" title="Último cambio: @Cambio.Fecha.ToString("dd/MM/yyyy HH:mm") · clic para ver los detalles"
+            @onclick="Abrir" @onclick:stopPropagation="true">@Cambio.Nombre</button>
+
+    @if (abierto)
+    {
+        <div class="capa" @onclick="@(() => abierto = false)" @onclick:stopPropagation="true"></div>
+        <div class="detalle-cambios" style="@posicion" @onclick:stopPropagation="true">
+            <div class="detalle-titulo">
+                <div>
+                    <b>Historial de cambios</b>
+                    <span class="detalle-sub">@Titulo@(historial is { Count: > 0 } ? $" · {historial.Count} {(historial.Count == 1 ? "cambio" : "cambios")}" : "")</span>
+                </div>
+                <button type="button" class="cerrar" title="Cerrar" @onclick="@(() => abierto = false)">×</button>
+            </div>
+            @if (historial is null)
+            {
+                <p class="tenue">Cargando...</p>
+            }
+            else if (historial.Count == 0)
+            {
+                <p class="tenue">Sin cambios registrados.</p>
+            }
+            else
+            {
+                @* Línea del tiempo: del más reciente al más antiguo, agrupada por día. *@
+                @foreach (var dia in historial.GroupBy(h => h.Fecha.Date))
+                {
+                    <div class="tl-dia">@Dia(dia.Key)</div>
+                    <ol class="tl">
+                        @foreach (var h in dia)
+                        {
+                            <li class="tl-item tl-@Tipo(h.Accion)">
+                                <span class="tl-punto" aria-hidden="true"></span>
+                                <div class="tl-quien">
+                                    <span class="tl-inicial" aria-hidden="true">@Inicial(h.Nombre)</span>
+                                    <div class="tl-persona">
+                                        <b>@h.Nombre</b>
+                                        <span class="tl-correo">@h.Usuario</span>
+                                    </div>
+                                    <time class="tl-hora">@h.Fecha.ToString("HH:mm")</time>
+                                </div>
+                                <div class="tl-que">
+                                    <span class="tl-accion">@h.Accion</span>
+                                    @if (Requerimiento is null && h.IdRequerimiento is not null) { <span class="pill azul">@h.IdRequerimiento</span> }
+                                    @if (h.Campo is not null) { <span class="tl-campo">@h.Campo</span> }
+                                </div>
+                                @if (h.ValorAnterior is not null || h.ValorNuevo is not null)
+                                {
+                                    <div class="tl-valores">
+                                        @if (h.ValorAnterior is not null) { <span class="tl-antes" title="Antes">@h.ValorAnterior</span> }
+                                        @if (h.ValorAnterior is not null && h.ValorNuevo is not null) { <span class="tl-flecha" aria-label="cambió a">→</span> }
+                                        @if (h.ValorNuevo is not null) { <span class="tl-despues" title="Después">@h.ValorNuevo</span> }
+                                    </div>
+                                }
+                            </li>
+                        }
+                    </ol>
+                }
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public UltimoCambio? Cambio { get; set; }
+    [Parameter] public int? Documento { get; set; }          // para ver los cambios de un documento
+    [Parameter] public string? Requerimiento { get; set; }   // o los de un requerimiento
+
+    private bool abierto;
+    private string posicion = "";
+    private ElementReference boton;
+    private List<BitacoraFila>? historial;
+
+    private string Titulo => Requerimiento is not null ? $"Cambios de {Requerimiento}" : $"Cambios del documento {Documento}";
+
+    private static string Inicial(string nombre) =>
+        string.Concat(nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    private static readonly System.Globalization.CultureInfo Es = new("es-MX");
+
+    private static string Dia(DateTime d) =>
+        d == DateTime.Today ? "Hoy" : d == DateTime.Today.AddDays(-1) ? "Ayer" : d.ToString("dddd d 'de' MMMM 'de' yyyy", Es) is var t ? char.ToUpper(t[0]) + t[1..] : "";
+
+    // Color del punto según el tipo de cambio.
+    private static string Tipo(string accion) =>
+        accion.StartsWith("Liberación") || accion.StartsWith("Cambió estado") ? "liberacion"
+        : accion.Contains("documento", StringComparison.OrdinalIgnoreCase) ? "documento"
+        : accion.Contains("requerimiento", StringComparison.OrdinalIgnoreCase) || accion.Contains("evaluación") ? "requerimiento"
+        : accion.StartsWith("Eliminó") || accion.StartsWith("Quitó") ? "quito"
+        : "usuario";
+
+    private sealed record Rect(double Left, double Right, double Top, double Bottom, double Vw, double Vh);
+
+    private async Task Abrir()
+    {
+        // Se dibuja flotando junto al nombre (las tablas tienen su propio scroll).
+        const double ancho = 380;
+        var r = await JS.InvokeAsync<Rect>("trackin.rect", boton);
+        var izquierda = Math.Clamp(r.Right - ancho, 8, Math.Max(8, r.Vw - ancho - 8));
+        var abajo = r.Vh - r.Bottom;
+        posicion = abajo > 260 || abajo > r.Top
+            ? FormattableString.Invariant($"left:{izquierda:0}px; top:{r.Bottom + 4:0}px; max-height:{Math.Max(180, abajo - 14):0}px")
+            : FormattableString.Invariant($"left:{izquierda:0}px; bottom:{r.Vh - r.Top + 4:0}px; max-height:{Math.Max(180, r.Top - 14):0}px");
+        historial = null;
+        abierto = true;
+        StateHasChanged();
+        try
+        {
+            historial = Requerimiento is not null
+                ? await Datos.HistorialRequerimientoAsync(Requerimiento)
+                : await Datos.BitacoraAsync(Documento);
+        }
+        catch { historial = new(); }
+    }
+}

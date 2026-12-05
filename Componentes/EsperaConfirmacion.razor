@@ -1,0 +1,138 @@
+@using Correo_ = TrackIN.Servicios.Correo
+@implements IAsyncDisposable
+@inject ITrackInDatos Datos
+@inject ReceptorConfirmacion Receptor
+@inject IJSRuntime JS
+
+@* Pantalla de espera después de registrarse: mientras llega el correo, un minijuego.
+   Se habilita sola al dar clic en el botón del correo (o escribiendo el código que trae). *@
+
+<div class="espera">
+    <div class="espera-cabecera">
+        <div class="sobre @(listo ? "abierto" : "")">✉️</div>
+        <div>
+            <h1>@(listo ? "¡Cuenta habilitada!" : "Revisa tu correo")</h1>
+            <p class="ayuda">
+                @if (listo) { <text>Cargando tu cuenta...</text> }
+                else { <text>Te mandamos un correo a <b>@Correo</b>. Abre el botón <b>Habilitar mi cuenta de TrackIN</b> y tu cuenta se cargará aquí sola.</text> }
+            </p>
+        </div>
+    </div>
+
+    @if (!listo)
+    {
+        <div class="espera-estado"><span class="punto-vivo"></span> Esperando a que habilites tu cuenta<span class="puntos-animados"></span></div>
+
+        <div class="juego-marco">
+            <canvas id="juego-espera"></canvas>
+        </div>
+
+        <div class="espera-acciones">
+            <div class="espera-codigo">
+                <input @bind="codigo" @bind:event="oninput" placeholder="¿Abriste el correo en otro equipo? Escribe el código" maxlength="9"
+                       @onkeydown="@(async e => { if (e.Key == "Enter") await UsarCodigo(); })" />
+                <button class="btn-sec" disabled="@(ocupado || codigo.Trim().Length < 8)" @onclick="UsarCodigo">Habilitar</button>
+            </div>
+            <div class="espera-botones">
+                <button class="btn-sec" disabled="@(ocupado || espera > 0)" @onclick="Reenviar">@(espera > 0 ? $"Reenviar correo ({espera})" : "Reenviar correo")</button>
+                <button class="enlace" @onclick="OnVolver">Volver a iniciar sesión</button>
+            </div>
+        </div>
+        @if (error is not null) { <div class="error">@error</div> }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Correo { get; set; } = "";
+    [Parameter, EditorRequired] public string Contrasena { get; set; } = "";
+    [Parameter] public EventCallback<SesionUsuario> OnListo { get; set; }
+    [Parameter] public EventCallback OnVolver { get; set; }
+    [Parameter] public int EsperaInicial { get; set; } = 60;
+
+    private string codigo = "";
+    private string? error;
+    private bool listo, ocupado;
+    private int espera;
+    private PeriodicTimer? reloj;
+
+    protected override void OnInitialized()
+    {
+        espera = EsperaInicial;
+        Receptor.Iniciar();
+        Receptor.Confirmada += AlConfirmar;
+        _ = Vigilar();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primera)
+    {
+        if (primera) { try { await JS.InvokeVoidAsync("trackinJuego.iniciar", "juego-espera"); } catch { } }
+    }
+
+    // Cada segundo: baja el contador de "Reenviar" y cada 3 s revisa en la base si ya se habilitó.
+    private async Task Vigilar()
+    {
+        reloj = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var n = 0;
+        try
+        {
+            while (await reloj.WaitForNextTickAsync())
+            {
+                if (espera > 0) espera--;
+                if (++n % 3 == 0 && !listo && await Datos.CuentaConfirmadaAsync(Correo)) { await Entrar(); return; }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex) { error = ex.Message; await InvokeAsync(StateHasChanged); }
+    }
+
+    private void AlConfirmar(string correo)
+    {
+        if (correo.Equals(Correo.Trim(), StringComparison.OrdinalIgnoreCase)) _ = InvokeAsync(Entrar);
+    }
+
+    private async Task Entrar()
+    {
+        if (listo) return;
+        listo = true;
+        StateHasChanged();
+        try { await JS.InvokeVoidAsync("trackinJuego.detener"); } catch { }
+        await Task.Delay(1200);   // que alcance a verse "¡Cuenta habilitada!"
+        try { await OnListo.InvokeAsync(await Datos.IniciarSesionAsync(Correo, Contrasena)); }
+        catch (Exception ex) { listo = false; error = ex.Message; StateHasChanged(); }
+    }
+
+    private async Task UsarCodigo()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (await Datos.ConfirmarCuentaAsync(Correo, codigo)) await Entrar();
+            else error = "El código no es correcto o ya venció.";
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    private async Task Reenviar()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            var (nombre, nuevo) = await Datos.NuevoCodigoAsync(Correo);
+            await Correo_.EnviarConfirmacionAsync(Correo.Trim().ToLowerInvariant(), nombre, nuevo);
+            espera = 60;
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Receptor.Confirmada -= AlConfirmar;
+        reloj?.Dispose();
+        try { await JS.InvokeVoidAsync("trackinJuego.detener"); } catch { }
+    }
+}

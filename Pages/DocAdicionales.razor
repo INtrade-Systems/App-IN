@@ -1,0 +1,305 @@
+@page "/adicionales"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject Avisos Avisos
+@inject EstadoPantallas Estado
+
+<div class="titulo-pagina">
+    <div>
+        <h1>Doc <span class="acento">adicionales</span></h1>
+        <p class="ayuda">Formatos, plantillas y reportes de apoyo.</p>
+    </div>
+    @if (Sesion.PuedeEditar)
+    {
+        <button class="btn-naranja" @onclick="Nuevo"><Icono Nombre="mas" /> Agregar doc adicional</button>
+    }
+</div>
+
+<div class="barra-herramientas">
+    <BuscadorSugerencias @bind-Texto="busqueda.Texto" Sugerencias="Sugerir" Placeholder="Buscar documento o requisito..." />
+</div>
+
+@if (error is not null)
+{
+    <div class="error">No se pudieron leer los datos: @error</div>
+}
+else if (filas is null)
+{
+    <p class="tenue">Cargando...</p>
+}
+else
+{
+    var lista = Filtradas.ToList();
+    <div class="tabla-card">
+        <table>
+            <thead>
+                <tr>
+                    <th class="num-fila">#</th>
+                    <th>Documento</th>
+                    <th>Requisito</th>
+                    <th>Aporte</th>
+                    <th>Resultado</th>
+                    <th>Requerimientos vinculados</th>
+                    <th class="acciones-col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (a, i) in lista.Select((a, i) => (a, i + 1)))
+                {
+                    var (ids, resto) = Estilo.SepararIds(a.Requisito);
+                    var (evaluacion, aporte) = Evaluacion(a);
+                    var fila = a;
+                    <tr @key="a.IdDocAdicional">
+                        <td class="num-fila">@i</td>
+                        <td class="fuerte">@a.Documento</td>
+                        <td class="texto">
+                            @if (ids != "") { <span class="pill azul">@ids</span> }
+                            @Estilo.Limpiar(resto)
+                        </td>
+                        <td class="texto">@aporte</td>
+                        <td>
+                            @if (evaluacion != "") { <span class="@Estilo.Resultado(evaluacion) punto corta" title="@evaluacion">@evaluacion</span> }
+                            else { <span class="tenue">—</span> }
+                        </td>
+                        <td class="id">@(a.Vinculados ?? "—")</td>
+                        <td class="acciones-col">
+                            @if (Sesion.PuedeEditar)
+                            {
+                                <button class="btn-icono" title="Editar" @onclick="@(() => Editar(fila))"><Icono Nombre="lapiz" /></button>
+                                <button class="btn-icono peligro" title="Eliminar" @onclick="@(() => porBorrar = fila)"><Icono Nombre="basura" /></button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="pie">@lista.Count registros de @lista.Select(a => a.Documento?.Trim()).Distinct().Count() documentos adicionales</p>
+}
+
+@* ---------- Formulario (nuevo / editar) ---------- *@
+@if (edicion is not null)
+{
+    <div class="modal-fondo" @onclick="Cerrar"></div>
+    <div class="modal grande" role="dialog">
+        <h2>@(edicion.Id == 0 ? "Agregar documento adicional" : "Editar documento adicional")</h2>
+        <div class="form-modal">
+            <label>Documento adicional
+                <input @bind="edicion.Documento" @bind:event="oninput" placeholder="Ej. Formato de Nombramiento" />
+            </label>
+            @if (Nombres.Count > 0)
+            {
+                <div class="sugerencias">
+                    <span class="tenue">Ya registrados:</span>
+                    @foreach (var n in Nombres)
+                    {
+                        var nombre = n;
+                        <button type="button" class="chip-sugerencia @(nombre == edicion.Documento.Trim() ? "activa" : "")" @onclick="@(() => edicion.Documento = nombre)">@nombre</button>
+                    }
+                </div>
+            }
+            @if (EsMaestro)
+            {
+                <div class="error chico">Ese nombre es de un documento maestro. Los documentos maestros se registran en "Nuevo documento".</div>
+            }
+
+            <label>Requisito que cubre
+                <textarea rows="2" @bind="edicion.Requisito" placeholder="Ej. REQ-0042 / REQ-0043 Nombramientos formales"></textarea>
+            </label>
+            <label>Aporte (cómo ayuda a cumplirlo)
+                <textarea rows="3" @bind="edicion.Aporte" placeholder="Ej. El formato documenta nombramientos, responsabilidades y firmas."></textarea>
+            </label>
+            <div class="dos-col">
+                <div class="campo">
+                    <span class="etiqueta">Resultado</span>
+                    <Desplegable Opciones="OpcionesResultado" @bind-Valor="edicion.Resultado" Vacio="(sin evaluar)" />
+                </div>
+                <label>Requerimientos vinculados <span class="tenue">(IDs separados por coma)</span>
+                    <input @bind="vinculadosTexto" @bind:event="oninput" placeholder="REQ-0042, ISM-0038" />
+                </label>
+            </div>
+            @if (IdsDesconocidos.Count > 0)
+            {
+                <div class="error chico">No existen estos IDs de requerimiento: @string.Join(", ", IdsDesconocidos)</div>
+            }
+        </div>
+        <div class="modal-acciones">
+            <button class="btn-sec" @onclick="Cerrar">Cancelar</button>
+            <button class="btn-naranja" disabled="@(guardando || EsMaestro || IdsDesconocidos.Count > 0)" @onclick="Guardar">@(guardando ? "Guardando..." : "Guardar")</button>
+        </div>
+    </div>
+}
+
+<Confirmar Visible="porBorrar is not null" VisibleChanged="@(v => { if (!v) porBorrar = null; })"
+           Titulo="Eliminar registro" Ocupado="borrando" OnConfirmar="Eliminar">
+    Se eliminará el registro de <b>@porBorrar?.Documento</b>: "@Estilo.Limpiar(porBorrar?.Requisito)" y sus vínculos.<br />Esta acción no se puede deshacer.
+</Confirmar>
+
+@code {
+    private List<DocAdicionalFila>? filas;
+    private HashSet<string> maestros = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> idsRequerimientos = new(StringComparer.OrdinalIgnoreCase);
+    private string? error;
+    private Busqueda busqueda = default!;
+
+    private DocAdicionalEdicion? edicion;
+    private string vinculadosTexto = "";
+    private bool guardando, borrando;
+    private DocAdicionalFila? porBorrar;
+
+    private static readonly Desplegable.Opcion[] resultadosBase =
+    {
+        new("", "(sin evaluar)", "tenue"),
+        new("🟢 Fortalece", "Fortalece", "pill verde punto"),
+        new("🟢 Cumple", "Cumple", "pill verde punto"),
+        new("🟡 Parcial", "Parcial", "pill amarilla punto"),
+        new("🔴 No cumple", "No cumple", "pill roja punto"),
+    };
+
+    // Buscador: sugiere los documentos adicionales y sus requisitos.
+    private IEnumerable<BuscadorSugerencias.Grupo> Sugerir(string texto)
+    {
+        if (filas is null) yield break;
+        texto = texto.Trim();
+        bool Tiene(string? v) => !string.IsNullOrEmpty(v) && v.Contains(texto, StringComparison.OrdinalIgnoreCase);
+
+        yield return new("Documentos", filas
+            .Where(a => !string.IsNullOrWhiteSpace(a.Documento))
+            .GroupBy(a => a.Documento!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => texto == "" || Tiene(g.Key))
+            .OrderBy(g => g.Key)
+            .Select(g => new BuscadorSugerencias.Sugerencia(g.Key, g.Key, Detalle: $"{g.Count()} requisitos"))
+            .ToList());
+
+        if (texto == "") yield break;
+        yield return new("Requisitos", filas
+            .Where(a => Tiene(a.Requisito))
+            .Take(8)
+            .Select(a =>
+            {
+                var (ids, resto) = Estilo.SepararIds(a.Requisito);
+                var limpio = Estilo.Limpiar(resto);
+                return new BuscadorSugerencias.Sugerencia(limpio, ids != "" ? ids.Split(' ')[0] : limpio,
+                    ids != "" ? ids : null, a.Documento);
+            })
+            .ToList());
+    }
+
+    private IEnumerable<DocAdicionalFila> Filtradas =>
+        filas!.Where(a => string.IsNullOrWhiteSpace(busqueda.Texto)
+            || (a.Documento ?? "").Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)
+            || (a.Requisito ?? "").Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase));
+
+    // Nombres de documentos adicionales ya usados (para no escribirlos distinto cada vez).
+    private List<string> Nombres => (filas ?? new()).Select(a => (a.Documento ?? "").Trim()).Where(n => n != "")
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n).ToList();
+
+    private bool EsMaestro => edicion is not null && maestros.Contains(edicion.Documento.Trim());
+
+    private List<string> Vinculados => vinculadosTexto.Split(',', ';', ' ', '/')
+        .Select(x => x.Trim()).Where(x => x != "").Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private List<string> IdsDesconocidos => Vinculados.Where(x => !idsRequerimientos.Contains(x)).ToList();
+
+    private IReadOnlyList<Desplegable.Opcion> OpcionesResultado =>
+        string.IsNullOrEmpty(edicion?.Resultado) || resultadosBase.Any(o => o.Valor == edicion.Resultado)
+            ? resultadosBase
+            : resultadosBase.Append(new(edicion.Resultado, Estilo.TextoResultado(edicion.Resultado), Estilo.Resultado(edicion.Resultado) + " punto")).ToList();
+
+    // En el Excel, a veces el resultado viene dentro del Aporte ("🟢 Cumple mejor. El formato...").
+    // Aquí se separa: la primera frase va a la etiqueta de Resultado y el resto queda como Aporte.
+    private static (string Resultado, string Aporte) Evaluacion(DocAdicionalFila a)
+    {
+        if (!string.IsNullOrWhiteSpace(a.Resultado))
+            return (Estilo.Limpiar(a.Resultado), Estilo.Limpiar(a.Aporte));
+
+        var aporte = a.Aporte ?? "";
+        if (aporte.Length > 0 && Estilo.Limpiar(aporte) != aporte.Trim())   // empieza con emoji
+        {
+            var limpio = Estilo.Limpiar(aporte);
+            var punto = limpio.IndexOf('.');
+            return punto > 0 ? (limpio[..punto], limpio[(punto + 1)..].Trim()) : (limpio, "");
+        }
+        return ("", aporte);
+    }
+
+    private void Refrescar() { }
+
+    protected override async Task OnInitializedAsync()
+    {
+        busqueda = Estado.Obtener("adicionales.busqueda", () => new Busqueda());
+        await Cargar();
+    }
+
+    private async Task Cargar()
+    {
+        try
+        {
+            var tFilas = Datos.HojaDocAdicionalesAsync();
+            var tMaestros = Datos.NombresDocumentosMaestrosAsync();
+            var tIds = Datos.IdsRequerimientosAsync();
+            await Task.WhenAll(tFilas, tMaestros, tIds);
+            filas = tFilas.Result;
+            maestros = new HashSet<string>(tMaestros.Result.Select(m => m.Trim()), StringComparer.OrdinalIgnoreCase);
+            idsRequerimientos = new HashSet<string>(tIds.Result, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private void Nuevo()
+    {
+        edicion = new DocAdicionalEdicion();
+        vinculadosTexto = "";
+    }
+
+    private void Editar(DocAdicionalFila a)
+    {
+        edicion = new DocAdicionalEdicion
+        {
+            Id = a.IdDocAdicional, Documento = (a.Documento ?? "").Trim(), Requisito = a.Requisito, Aporte = a.Aporte, Resultado = a.Resultado
+        };
+        vinculadosTexto = a.Vinculados ?? "";
+    }
+
+    private void Cerrar()
+    {
+        if (!guardando) edicion = null;
+    }
+
+    private async Task Guardar()
+    {
+        if (edicion is null) return;
+        if (string.IsNullOrWhiteSpace(edicion.Documento)) { Avisos.Error("Escribe el nombre del documento adicional."); return; }
+        if (string.IsNullOrWhiteSpace(edicion.Requisito)) { Avisos.Error("Escribe qué requisito cubre."); return; }
+
+        edicion.Vinculados = Vinculados;
+        guardando = true;
+        try
+        {
+            await Datos.GuardarDocAdicionalAsync(edicion);
+            Avisos.Exito(edicion.Id == 0 ? "Documento adicional agregado." : "Cambios guardados.");
+            edicion = null;
+            await Cargar();
+        }
+        catch (Exception ex) { Avisos.Error(ex.Message); }
+        finally { guardando = false; }
+    }
+
+    private async Task Eliminar()
+    {
+        if (porBorrar is null) return;
+        borrando = true;
+        try
+        {
+            await Datos.EliminarDocAdicionalAsync(porBorrar.IdDocAdicional);
+            filas!.Remove(porBorrar);
+            Avisos.Exito("Registro eliminado.");
+        }
+        catch (Exception ex) { Avisos.Error("No se pudo eliminar: " + ex.Message); }
+        finally
+        {
+            borrando = false;
+            porBorrar = null;
+        }
+    }
+}

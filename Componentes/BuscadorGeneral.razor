@@ -1,0 +1,312 @@
+@inject ITrackInDatos Datos
+@inject NavigationManager Nav
+@inject EstadoPantallas Estado
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+@inject Sesion Sesion
+@using TrackIN.Utilidades
+
+@* Buscador general: una palabra y trae todo lo relacionado (documentos, requerimientos y evidencias),
+   con acceso directo al documento, la página o la cláusula. *@
+
+<div class="buscador-general">
+    <Icono Nombre="lupa" />
+    <input placeholder="Buscar en todo: documento, requerimiento, cláusula, evidencia..." value="@b.Texto"
+           @oninput="@(e => Escribir(e.Value?.ToString()))" @onkeydown="@(async e => { if (e.Key == "Escape") await Escribir(""); })" />
+    @if (Activo)
+    {
+        <button type="button" class="limpiar" title="Borrar búsqueda" @onclick="@(() => Escribir(""))">×</button>
+    }
+</div>
+
+@if (Activo)
+{
+    @if (error is not null)
+    {
+        <div class="error">@error</div>
+    }
+    else if (docs is null)
+    {
+        <p class="tenue">Buscando...</p>
+    }
+    else
+    {
+        var palabras = TextoBusqueda.Palabras(b.Texto);
+        var rDocs = BuscarDocs(palabras).ToList();
+        var rReqs = BuscarReqs(palabras).ToList();
+        var rEvid = BuscarEvidencias(palabras).ToList();
+
+        <div class="busqueda-filtros">
+            <div class="vistas">
+                @foreach (var (clave, texto, n) in new[] { ("", "Todo", rDocs.Count + rReqs.Count + rEvid.Count), ("doc", "Documentos", rDocs.Count), ("req", "Requerimientos", rReqs.Count), ("evi", "Evidencias", rEvid.Count) })
+                {
+                    <button class="@(b.Tipo == clave ? "elegida" : "")" @onclick="@(() => b.Tipo = clave)">@texto <span class="cuenta">@n</span></button>
+                }
+            </div>
+            <div class="vistas">
+                @foreach (var (clave, texto) in new[] { ("", "Ambas normas"), ("ISO 20000", "ISO 20000"), ("ISO 27001", "ISO 27001") })
+                {
+                    <button class="@(b.Norma == clave ? "elegida" : "")" @onclick="@(() => b.Norma = clave)">@texto</button>
+                }
+            </div>
+            <label class="casilla"><input type="checkbox" @bind="b.ConArchivo" /> Solo con archivo</label>
+            <label class="casilla"><input type="checkbox" @bind="b.Hechos" /> Solo completados / realizados</label>
+        </div>
+
+        @if (rDocs.Count + rReqs.Count + rEvid.Count == 0)
+        {
+            <div class="vacio">No se encontró nada con "@b.Texto". Prueba con menos palabras o quita filtros.</div>
+        }
+
+        @if (b.Tipo is "" or "doc" && rDocs.Count > 0)
+        {
+            <h3 class="grupo-titulo">Documentos <span class="contador">@rDocs.Count</span></h3>
+            @foreach (var d in Limitar(rDocs, "doc"))
+            {
+                <div class="resultado" @key="@("d" + d.Codigo)">
+                    <div class="resultado-cabecera">
+                        <span class="tipo-res doc">@(d.Tipo ?? "Documento")</span>
+                        <span class="pill azul">@d.Codigo</span>
+                        @if (Interno)
+                        {
+    <a class="resultado-titulo" href="docmaestro?doc=@d.Codigo" @onclick="@(() => Escribir(""))" @onclick:preventDefault="false">@TextoBusqueda.Resaltar(d.Documento, palabras)</a>
+                        }
+                        else
+                        {
+                            <span class="resultado-titulo">@TextoBusqueda.Resaltar(d.Documento, palabras)</span>
+                        }
+                        <span class="estado-doc estado-@ClaseEstado(d.EstadoDocumento)">@d.EstadoDocumento</span>
+                        <span class="resultado-meta">@NormasDe(d) · @d.Completados / @d.Requerimientos realizados</span>
+                    </div>
+                    @if (Coincide(d.Descripcion, palabras) || Coincide(d.Comentarios, palabras))
+                    {
+                        <div class="resultado-texto">@TextoBusqueda.Resaltar(Coincide(d.Descripcion, palabras) ? d.Descripcion : d.Comentarios, palabras, 220)</div>
+                    }
+                    <div class="resultado-acciones">
+                        @if (Interno) { <a href="requerimientos/@d.Codigo">Ver sus requerimientos</a> }
+                        @if (!string.IsNullOrWhiteSpace(d.ArchivoPdf))
+                        {
+                            <button class="enlace" @onclick="@(() => AbrirArchivo(d.ArchivoPdf, null))"><Icono Nombre="documento" /> Abrir archivo</button>
+                        }
+                    </div>
+                </div>
+            }
+            @VerMas(rDocs.Count, "doc")
+        }
+
+        @if (b.Tipo is "" or "req" && rReqs.Count > 0)
+        {
+            <h3 class="grupo-titulo">Requerimientos <span class="contador">@rReqs.Count</span></h3>
+            @foreach (var r in Limitar(rReqs, "req"))
+            {
+                <div class="resultado" @key="@("r" + r.Id)">
+                    <div class="resultado-cabecera">
+                        <span class="tipo-res req">Requerimiento</span>
+                        <span class="pill azul">@TextoBusqueda.Resaltar(r.Id, palabras)</span>
+                        <span class="pill gris">@r.Norma · @TextoBusqueda.Resaltar(r.Clausula, palabras)</span>
+                        <span class="@Estilo.SiNo(r.Realizado)">@(r.Realizado == "Sí" ? "Realizado" : "Pendiente")</span>
+                    </div>
+                    <div class="resultado-texto">@TextoBusqueda.Resaltar(r.Requisito, palabras, 260)</div>
+                    @foreach (var (campo, texto) in OtrosCampos(r, palabras))
+                    {
+                        <div class="resultado-campo"><span class="tenue">@campo:</span> @TextoBusqueda.Resaltar(texto, palabras, 200)</div>
+                    }
+                    <div class="resultado-acciones">
+                        <span class="tenue">Documento:</span> @if (Interno) { <a href="requerimientos/@r.CodigoMaestro">@TextoBusqueda.Resaltar(r.Documento, palabras)</a> } else { <span>@TextoBusqueda.Resaltar(r.Documento, palabras)</span> }
+                        @if (!string.IsNullOrWhiteSpace(r.ArchivoDocumento))
+                        {
+                            <button class="enlace" @onclick="@(() => AbrirArchivo(r.ArchivoDocumento, r.PaginaDocumento))">
+                                <Icono Nombre="documento" /> @(string.IsNullOrWhiteSpace(r.Seccion) ? "Abrir documento" : r.Seccion)@(r.PaginaDocumento is null ? "" : $" · pág. {r.PaginaDocumento}")
+                            </button>
+                        }
+                        <button class="enlace" @onclick="@(() => AbrirNorma(r))"><Icono Nombre="pdf" /> Cláusula @r.Clausula en la norma</button>
+                    </div>
+                </div>
+            }
+            @VerMas(rReqs.Count, "req")
+        }
+
+        @if (b.Tipo is "" or "evi" && rEvid.Count > 0)
+        {
+            <h3 class="grupo-titulo">Evidencias (doc adicionales) <span class="contador">@rEvid.Count</span></h3>
+            @foreach (var a in Limitar(rEvid, "evi"))
+            {
+                <div class="resultado" @key="@("a" + a.IdDocAdicional)">
+                    <div class="resultado-cabecera">
+                        <span class="tipo-res evi">Evidencia</span>
+                        @if (Interno) { <a class="resultado-titulo" href="adicionales" @onclick="@(() => IrAEvidencia(a))">@TextoBusqueda.Resaltar(a.Documento, palabras)</a> } else { <span class="resultado-titulo">@TextoBusqueda.Resaltar(a.Documento, palabras)</span> }
+                        @if (!string.IsNullOrWhiteSpace(a.Resultado)) { <span class="resultado-meta">@Estilo.Limpiar(a.Resultado)</span> }
+                    </div>
+                    <div class="resultado-texto">@TextoBusqueda.Resaltar(Coincide(a.Requisito, palabras) || !Coincide(a.Aporte, palabras) ? a.Requisito : a.Aporte, palabras, 220)</div>
+                    @if (!string.IsNullOrWhiteSpace(a.Vinculados))
+                    {
+                        <div class="resultado-acciones"><span class="tenue">Requerimientos:</span> @TextoBusqueda.Resaltar(a.Vinculados, palabras)</div>
+                    }
+                </div>
+            }
+            @VerMas(rEvid.Count, "evi")
+        }
+    }
+}
+
+@code {
+    // true mientras hay algo escrito: Doc Maestro oculta su tabla y muestra los resultados.
+    [Parameter] public bool Activo { get; set; }
+    [Parameter] public EventCallback<bool> ActivoChanged { get; set; }
+
+    private const int PorGrupo = 15;
+
+    // false = rol Público: sin enlaces a las hojas internas y solo lo publicado.
+    private bool Interno => Sesion.Rol != Rol.Publico;
+
+    private static string ClaseEstado(string estado) => estado switch { "Público" => "publico", "Obsoleto" => "obsoleto", "Editable" => "editable", _ => "proceso" };
+
+    public sealed class Estado_
+    {
+        public string Texto { get; set; } = "";
+        public string Tipo { get; set; } = "";
+        public string Norma { get; set; } = "";
+        public bool ConArchivo { get; set; }
+        public bool Hechos { get; set; }
+        public HashSet<string> Completos { get; } = new();   // grupos con "ver todos"
+    }
+
+    private Estado_ b = default!;
+    private List<DocMaestroFila>? docs;
+    private List<RequerimientoFila> reqs = new();
+    private List<DocAdicionalFila> evidencias = new();
+    private Dictionary<object, string> textos = new();   // texto normalizado de cada elemento (se calcula una vez)
+    private string? error;
+    private bool cargando;
+
+    protected override async Task OnInitializedAsync()
+    {
+        b = Estado.Obtener("general.busqueda", () => new Estado_());
+        await AvisarActivo();
+        if (b.Texto.Trim().Length > 0) await Cargar();
+    }
+
+    private async Task Escribir(string? texto)
+    {
+        b.Texto = texto ?? "";
+        b.Completos.Clear();
+        await AvisarActivo();
+        if (Activo && docs is null) await Cargar();
+    }
+
+    private async Task AvisarActivo()
+    {
+        var activo = b.Texto.Trim().Length > 0;
+        if (activo != Activo) { Activo = activo; await ActivoChanged.InvokeAsync(activo); }
+    }
+
+    private async Task Cargar()
+    {
+        if (cargando) return;
+        cargando = true;
+        try
+        {
+            var t1 = Datos.HojaDocMaestroAsync();
+            var t2 = Datos.DocumentosCompletadosAsync();
+            var t3 = Datos.HojaRequerimientosAsync();
+            var t4 = Datos.HojaDocAdicionalesAsync();
+            await Task.WhenAll(t1, t2, t3, t4);
+            reqs = t3.Result;
+            evidencias = t4.Result;
+            docs = t1.Result.Concat(t2.Result).ToList();
+            if (!Interno)
+            {
+                // Rol Público: solo lo publicado (documentos en estado Público, sus requerimientos y sus evidencias).
+                docs = docs.Where(d => d.EstadoDocumento == "Público").ToList();
+                var codigos = docs.Select(d => d.Codigo).ToHashSet();
+                reqs = reqs.Where(r => codigos.Contains(r.CodigoMaestro)).ToList();
+                var ids = reqs.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                evidencias = evidencias.Where(a => (a.Vinculados ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(ids.Contains)).ToList();
+            }
+            textos = new();
+            foreach (var d in docs) textos[d] = TextoBusqueda.Normalizar(string.Join(" ", d.Codigo, d.Documento, d.Tipo, d.Categoria, d.Descripcion, d.Comentarios, NormasDe(d)));
+            foreach (var r in reqs) textos[r] = TextoBusqueda.Normalizar(string.Join(" ", r.Id, r.Clausula, r.Requisito, r.Norma, r.Documento, r.EvidenciaEsperada, r.DocumentoProbable, r.TipoEvidencia, r.Responsable, r.Comentarios, r.Seccion));
+            foreach (var a in evidencias) textos[a] = TextoBusqueda.Normalizar(string.Join(" ", a.Documento, a.Requisito, a.Aporte, a.Vinculados));
+        }
+        catch (Exception ex) { error = "No se pudieron leer los datos: " + ex.Message; }
+        finally { cargando = false; }
+    }
+
+    // Todas las palabras deben aparecer (en cualquier campo). Primero los que las tienen en el título.
+    private bool Todas(object item, string[] palabras) =>
+        textos.TryGetValue(item, out var t) && palabras.All(p => t.Contains(p, StringComparison.Ordinal));
+
+    private static bool Coincide(string? texto, string[] palabras)
+    {
+        var t = TextoBusqueda.Normalizar(texto);
+        return t.Length > 0 && palabras.Any(p => t.Contains(p, StringComparison.Ordinal));
+    }
+
+    private static int Puntos(string? titulo, string[] palabras, string? clave = null)
+    {
+        var t = TextoBusqueda.Normalizar(titulo);
+        var n = palabras.Count(p => t.Contains(p, StringComparison.Ordinal)) * 3;
+        if (clave is not null && palabras.Any(p => TextoBusqueda.Normalizar(clave) == p)) n += 20;
+        return n;
+    }
+
+    private IEnumerable<DocMaestroFila> BuscarDocs(string[] p) =>
+        (docs ?? new()).Where(d => Todas(d, p))
+            .Where(d => b.Norma == "" || NormasDe(d).Contains(b.Norma))
+            .Where(d => !b.ConArchivo || !string.IsNullOrWhiteSpace(d.ArchivoPdf))
+            .Where(d => !b.Hechos || d.Completo)
+            .OrderByDescending(d => Puntos(d.Documento, p, d.Codigo.ToString())).ThenBy(d => d.Orden);
+
+    private IEnumerable<RequerimientoFila> BuscarReqs(string[] p) =>
+        reqs.Where(r => Todas(r, p))
+            .Where(r => b.Norma == "" || r.Norma == b.Norma)
+            .Where(r => !b.ConArchivo || !string.IsNullOrWhiteSpace(r.ArchivoDocumento))
+            .Where(r => !b.Hechos || r.Realizado == "Sí")
+            .OrderByDescending(r => Puntos(r.Requisito, p, r.Id) + Puntos(r.Clausula, p, r.Clausula))
+            .ThenBy(r => r.CodigoMaestro).ThenBy(r => r.Id);
+
+    private IEnumerable<DocAdicionalFila> BuscarEvidencias(string[] p) =>
+        b.ConArchivo || b.Norma != "" ? Enumerable.Empty<DocAdicionalFila>()   // las evidencias no tienen archivo ni norma propia
+        : evidencias.Where(a => Todas(a, p))
+            .Where(a => !b.Hechos || Estilo.Limpiar(a.Resultado) is "Cumple" or "Fortalece")
+            .OrderByDescending(a => Puntos(a.Documento, p));
+
+    private IEnumerable<T> Limitar<T>(List<T> lista, string grupo) =>
+        b.Completos.Contains(grupo) ? lista : lista.Take(PorGrupo);
+
+    private RenderFragment VerMas(int total, string grupo) => __builder =>
+    {
+        if (total > PorGrupo && !b.Completos.Contains(grupo))
+        {
+            <button class="btn-sec chico ver-mas" @onclick="@(() => b.Completos.Add(grupo))">Ver los @total</button>
+        }
+    };
+
+    // Además del requisito, los campos donde también apareció la búsqueda, con su nombre.
+    private static IEnumerable<(string Campo, string Texto)> OtrosCampos(RequerimientoFila r, string[] p) =>
+        new (string, string?)[]
+        {
+            ("Dónde se cumple", r.Seccion), ("Evidencia esperada", r.EvidenciaEsperada), ("Documento probable", r.DocumentoProbable),
+            ("Tipo de evidencia", r.TipoEvidencia), ("Responsable", r.Responsable), ("Comentarios", r.Comentarios),
+        }
+        .Where(x => Coincide(x.Item2, p)).Select(x => (x.Item1, x.Item2!));
+
+    private static string NormasDe(DocMaestroFila d) =>
+        string.Join(" + ", new[] { string.IsNullOrEmpty(d.Iso20000) ? null : "ISO 20000", string.IsNullOrEmpty(d.Iso27001) ? null : "ISO 27001" }.Where(x => x is not null));
+
+    private void AbrirArchivo(string? ruta, int? pagina)
+    {
+        if (!Buscador.AbrirPdf(ruta, pagina))
+            Avisos.Error("No se encontró el archivo en su ruta.");
+    }
+
+    private void AbrirNorma(RequerimientoFila r)
+    {
+        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            Buscador.Abrir(r.Clausula);
+    }
+
+    // Lleva a Doc adicionales con la búsqueda de esa evidencia ya escrita.
+    private void IrAEvidencia(DocAdicionalFila a) =>
+        Estado.Obtener("adicionales.busqueda", () => new Busqueda()).Texto = a.Documento ?? "";
+}

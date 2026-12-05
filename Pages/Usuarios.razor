@@ -1,0 +1,199 @@
+@page "/usuarios"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject Avisos Avisos
+
+@* Solo el Administrador: quién entra a TrackIN y con qué rol. Se guarda en la tabla USUARIO. *@
+
+<div class="encabezado">
+    <div>
+        <h1>Usuarios y <span class="acento">roles</span></h1>
+        <p class="ayuda">Quién puede entrar a TrackIN y qué puede hacer. Cada persona entra con su correo y su contraseña.</p>
+    </div>
+</div>
+
+@if (!Sesion.EsAdmin)
+{
+    <div class="error">Solo el Administrador puede ver esta pantalla.</div>
+}
+else
+{
+    <div class="roles-ayuda">
+        <div><b>Público</b>Solo busca y consulta los documentos publicados.</div>
+        <div><b>Consulta</b>Ve toda la información y abre los PDF.</div>
+        <div><b>Editor</b>Además crea y edita documentos, requerimientos, evaluaciones y doc adicionales.</div>
+        <div><b>Administrador</b>Además elimina documentos, cambia códigos y administra usuarios.</div>
+    </div>
+
+    @if (usuarios is not null)
+    {
+        <div class="barra-herramientas">
+            <div class="vistas">
+                @foreach (var (clave, texto) in filtrosRol)
+                {
+                    <button class="@(filtro == clave ? "elegida" : "")" @onclick="@(() => filtro = clave)">@texto <span class="cuenta">@usuarios.Count(u => Pasa(u, clave))</span></button>
+                }
+            </div>
+            <div class="buscador">
+                <input placeholder="Buscar por nombre o correo..." @bind="buscar" @bind:event="oninput" />
+                <Icono Nombre="lupa" />
+            </div>
+        </div>
+        <p class="tenue chico">Las personas se registran solas desde la pantalla de inicio de sesión y entran como Consulta. Aquí puedes cambiarles el rol.</p>
+    }
+
+    @if (error is not null) { <div class="error">@error</div> }
+
+    @if (usuarios is null)
+    {
+        <p class="tenue">Cargando...</p>
+    }
+    else
+    {
+        <div class="tabla-card">
+            <table>
+                <thead><tr><th class="num-fila">#</th><th>Nombre</th><th>Correo</th><th>Rol</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var (u, i) in Visibles.Select((u, i) => (u, i)))
+                    {
+                        var yo = string.Equals(u.Usuario, Sesion.Usuario, StringComparison.OrdinalIgnoreCase);
+                        <tr @key="u.Usuario">
+                            <td class="num-fila">@(i + 1)</td>
+                            <td>@(u.NombreCompleto ?? "")@if (string.IsNullOrWhiteSpace(u.NombreCompleto)) { <span class="tenue">Sin nombre</span> }</td>
+                            <td>
+                                @u.Usuario @if (yo) { <span class="tenue">(tú)</span> }
+                                @if (!u.Confirmado) { <span class="pill amarilla" title="Se registró pero no ha habilitado su cuenta desde el correo">Sin confirmar</span> }
+                            </td>
+                            <td>
+                                @if (yo) { <span class="rol rol-@u.Rol.ToString().ToLower()">@Roles.Texto(u.Rol)</span> }
+                                else
+                                {
+                                    <Desplegable Compacto="true" Opciones="opciones" Valor="@Roles.Texto(u.Rol)" ValorChanged="@(v => Cambiar(u, v))" />
+                                }
+                            </td>
+                            <td class="acciones-col">
+                                <button class="btn-icono" title="Editar usuario" disabled="@ocupado" @onclick="@(() => AbrirEdicion(u))"><Icono Nombre="lapiz" /></button>
+                                @if (!yo)
+                                {
+                                    <button class="btn-icono peligro" title="Quitar acceso" disabled="@ocupado" @onclick="@(() => porQuitar = u)"><Icono Nombre="basura" /></button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (editando is not null)
+    {
+        var propio = string.Equals(editando.Usuario, Sesion.Usuario, StringComparison.OrdinalIgnoreCase);
+        <div class="modal-fondo" @onclick="@(() => editando = null)"></div>
+        <div class="modal form-modal editar-usuario" role="dialog">
+            <h2>Editar usuario</h2>
+            <label>Nombre y apellido<input @bind="eNombre" @bind:event="oninput" placeholder="Nombre y apellido" /></label>
+            <label>Correo<input type="email" @bind="eCorreo" @bind:event="oninput" disabled="@propio"
+                                title="@(propio ? "Tu propio correo lo cambia otro Administrador" : null)" /></label>
+            <label>Rol
+                @if (propio) { <span class="rol rol-@editando.Rol.ToString().ToLower()">@Roles.Texto(editando.Rol)</span> }
+                else { <Desplegable Opciones="opciones" Valor="@eRol" ValorChanged="@(v => eRol = v ?? eRol)" /> }
+            </label>
+            @if (!string.Equals(eCorreo.Trim(), editando.Usuario, StringComparison.OrdinalIgnoreCase))
+            {
+                <p class="tenue chico">Su historial en la bitácora pasa al correo nuevo, y desde ahora entra con ese correo.</p>
+            }
+            @if (error is not null) { <div class="error">@error</div> }
+            <div class="modal-acciones">
+                <button class="btn-sec" disabled="@ocupado" @onclick="@(() => editando = null)">Cancelar</button>
+                <button class="btn-naranja" disabled="@(ocupado || string.IsNullOrWhiteSpace(eCorreo))" @onclick="GuardarEdicion">Guardar</button>
+            </div>
+        </div>
+    }
+
+    <Confirmar Visible="@(porQuitar is not null)" VisibleChanged="@(v => { if (!v) porQuitar = null; })"
+               Titulo="Quitar acceso" TextoBoton="Quitar acceso" Ocupado="ocupado" OnConfirmar="Quitar">
+        <b>@porQuitar?.Usuario</b> ya no podrá entrar a TrackIN. Lo que cambió antes sigue en la bitácora.
+    </Confirmar>
+}
+
+@code {
+    private static readonly Desplegable.Opcion[] opciones =
+    {
+        new("Público", "Público"),
+        new("Consulta", "Consulta"),
+        new("Editor", "Editor"),
+        new("Administrador", "Administrador"),
+    };
+
+    private List<UsuarioRol>? usuarios;
+    private string buscar = "", filtro = "";
+
+    private static readonly (string Clave, string Texto)[] filtrosRol =
+    {
+        ("", "Todos"), ("Administrador", "Administradores"), ("Editor", "Editores"), ("Consulta", "Consulta"), ("Público", "Público"), ("pendiente", "Sin confirmar"),
+    };
+
+    private static bool Pasa(UsuarioRol u, string filtro) =>
+        filtro == "" || (filtro == "pendiente" ? !u.Confirmado : Roles.Texto(u.Rol) == filtro);
+
+    private IEnumerable<UsuarioRol> Visibles => (usuarios ?? new()).Where(u => Pasa(u, filtro))
+        .Where(u => buscar.Trim() == "" || u.Usuario.Contains(buscar.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || (u.NombreCompleto ?? "").Contains(buscar.Trim(), StringComparison.OrdinalIgnoreCase));
+    private UsuarioRol? porQuitar;
+    private bool ocupado;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Sesion.EsAdmin) await Cargar();
+    }
+
+    private UsuarioRol? editando;
+    private string eNombre = "", eCorreo = "", eRol = "Consulta";
+
+    private void AbrirEdicion(UsuarioRol u)
+    {
+        editando = u;
+        (eNombre, eCorreo, eRol) = (u.NombreCompleto ?? "", u.Usuario, Roles.Texto(u.Rol));
+        error = null;
+    }
+
+    private Task GuardarEdicion() => editando is not { } u ? Task.CompletedTask : Hacer(async () =>
+    {
+        await Datos.EditarUsuarioAsync(u.Usuario, eCorreo, eNombre, Roles.Leer(eRol));
+        editando = null;
+        Avisos.Exito("Usuario actualizado.");
+    });
+
+    private async Task Cargar()
+    {
+        try { usuarios = await Datos.UsuariosAsync(); }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    private Task Cambiar(UsuarioRol u, string? rol) =>
+        rol is null || rol == Roles.Texto(u.Rol) ? Task.CompletedTask : Hacer(async () =>
+        {
+            await Datos.CambiarRolAsync(u.Usuario, Roles.Leer(rol));
+            Avisos.Exito($"{u.Nombre} ahora es {rol}.");
+        });
+
+    private Task Quitar() => Hacer(async () =>
+    {
+        if (porQuitar is { } u)
+        {
+            await Datos.CambiarRolAsync(u.Usuario, Rol.SinAcceso);
+            Avisos.Exito($"Se quitó el acceso a {u.Nombre}.");
+        }
+        porQuitar = null;
+    });
+
+    private async Task Hacer(Func<Task> accion)
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try { await accion(); await Cargar(); }
+        catch (Exception ex) { error = ex.Message; }
+        finally { ocupado = false; }
+    }
+}

@@ -1,0 +1,338 @@
+@implements IDisposable
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject ReceptorConfirmacion Receptor
+
+@* Pantalla de entrada: iniciar sesión con correo, crear el primer Administrador o cambiar la contraseña. *@
+
+<div class="login-fondo">
+    <div class="login-tarjeta @(modo == Modo.Espera ? "ancha" : "")">
+        <div class="login-marca"><Logo /></div>
+
+        @if (modo == Modo.Espera)
+        {
+            <EsperaConfirmacion Correo="@correo" Contrasena="@contrasena" OnListo="AlHabilitar" EsperaInicial="@espera"
+                                OnVolver="@(() => { modo = Modo.Entrar; contrasena = repetida = ""; })" />
+        }
+        else if (modo == Modo.Registro)
+        {
+            <h1>Crear cuenta</h1>
+            <p class="ayuda">Regístrate con tu correo de la empresa. Entrarás como Consulta.</p>
+            <label>Nombre y apellido<input @bind="nombre" @bind:event="oninput" autocomplete="name" /></label>
+            <label>Correo<input type="email" @bind="correo" @bind:event="oninput" placeholder="nombre@@@(dominio ?? "empresa.com")" autocomplete="username" /></label>
+            <label>Contraseña <span class="tenue">(mínimo @Contrasenas.Minimo caracteres)</span><input type="password" @bind="contrasena" @bind:event="oninput" autocomplete="new-password" /></label>
+            <label>Repite la contraseña<input type="password" @bind="repetida" @bind:event="oninput" @onkeydown="@(e => Enter(e, Registrarse))" /></label>
+            @if (error is not null) { <div class="error">@error</div> }
+            <button class="btn-naranja grande" disabled="@ocupado" @onclick="Registrarse">@(ocupado ? "Registrando..." : "Registrarse")</button>
+            <p class="tenue chico centro">¿Ya tienes cuenta? <button class="enlace" @onclick="@(() => { modo = Modo.Entrar; error = null; })">Inicia sesión</button></p>
+        }
+        else if (modo == Modo.Olvide)
+        {
+            <h1>¿Olvidaste tu contraseña?</h1>
+            <p class="ayuda">Escribe el correo con el que entras a TrackIN. Te mandaremos un botón y un código para elegir una contraseña nueva.</p>
+            <label>Correo<input type="email" @bind="correo" @bind:event="oninput" placeholder="nombre@@@(dominio ?? "empresa.com")" autocomplete="username" @onkeydown="@(e => Enter(e, PedirCodigo))" /></label>
+            @if (error is not null) { <div class="error">@error</div> }
+            <button class="btn-naranja grande" disabled="@ocupado" @onclick="PedirCodigo">@(ocupado ? "Enviando..." : "Enviarme el código")</button>
+            <p class="tenue chico centro"><button class="enlace" @onclick="VolverAEntrar">Volver a iniciar sesión</button></p>
+        }
+        else if (modo == Modo.NuevaContrasena)
+        {
+            <h1>Elige tu contraseña nueva</h1>
+            <p class="ayuda">Si tu correo tiene cuenta en TrackIN, te llegó un mensaje a <b>@correo</b>. Da clic en <b>Elegir contraseña nueva</b> (el código se llena solo) o escribe el código que trae. Vence en 30 minutos.</p>
+            <label>Código del correo<input @bind="codigo" @bind:event="oninput" maxlength="9" placeholder="ABCD-2345" autocomplete="one-time-code" class="@(codigoListo ? "codigo-listo" : "")" /></label>
+            @if (codigoListo) { <p class="chico codigo-ok">✓ Código confirmado desde el correo.</p> }
+            <label>Contraseña nueva <span class="tenue">(mínimo @Contrasenas.Minimo caracteres)</span><input type="password" @bind="nueva" @bind:event="oninput" autocomplete="new-password" /></label>
+            <label>Repite la contraseña nueva<input type="password" @bind="repetida" @bind:event="oninput" autocomplete="new-password" @onkeydown="@(e => Enter(e, GuardarNueva))" /></label>
+            @if (error is not null) { <div class="error">@error</div> }
+            <button class="btn-naranja grande" disabled="@ocupado" @onclick="GuardarNueva">@(ocupado ? "Guardando..." : "Guardar y entrar")</button>
+            <p class="tenue chico centro">
+                <button class="enlace" disabled="@(ocupado || espera > 0)" @onclick="PedirCodigo">@(espera > 0 ? $"Reenviar código ({espera})" : "Reenviar código")</button>
+                · <button class="enlace" @onclick="VolverAEntrar">Volver a iniciar sesión</button>
+            </p>
+        }
+        else if (modo == Modo.Cargando)
+        {
+            <p class="tenue">Conectando...</p>
+        }
+        else if (modo == Modo.SinConexion)
+        {
+            <h1>Sin conexión</h1>
+            <div class="error" style="white-space: pre-line">@error</div>
+            <button class="btn-sec" @onclick="Revisar">Reintentar</button>
+        }
+        else if (modo == Modo.CambiarContrasena)
+        {
+            <h1>Cambiar contraseña</h1>
+            <p class="ayuda">@Sesion.Usuario</p>
+            <label>Contraseña actual<input type="password" @bind="actual" @bind:event="oninput" autocomplete="current-password" /></label>
+            <label>Contraseña nueva <span class="tenue">(mínimo @Contrasenas.Minimo caracteres)</span><input type="password" @bind="nueva" @bind:event="oninput" autocomplete="new-password" /></label>
+            <label>Repite la nueva<input type="password" @bind="repetida" @bind:event="oninput" @onkeydown="@(e => Enter(e, CambiarContrasena))" /></label>
+            @if (error is not null) { <div class="error">@error</div> }
+            <button class="btn-naranja grande" disabled="@ocupado" @onclick="CambiarContrasena">Guardar contraseña</button>
+            <button class="btn-sec" @onclick="OnCerrar">Cancelar</button>
+        }
+        else
+        {
+            var primero = modo == Modo.PrimerAdmin;
+            <h1>@(primero ? "Crea el primer Administrador" : "Iniciar sesión")</h1>
+            <p class="ayuda">@(primero ? "Es la primera vez que se abre TrackIN con esta base. Esta cuenta podrá dar acceso a los demás." : "Entra con tu correo de la empresa.")</p>
+            <label>Correo
+                <div class="campo-correo">
+                    <input type="email" @bind="correo" @bind:event="oninput" placeholder="nombre@@@(dominio ?? "empresa.com")" autocomplete="off"
+                           @onfocus="@(() => { lista = !primero; marcado = -1; })" @onblur="@(() => lista = false)"
+                           @bind:after="@(() => { lista = !primero; marcado = -1; })" @onkeydown="TeclaCorreo" />
+                    @if (lista && Coinciden.Count > 0)
+                    {
+                        <div class="correos-lista">
+                            @foreach (var (c, i) in Coinciden.Select((c, i) => (c, i)))
+                            {
+                                <div class="correo-opcion @(i == marcado ? "marcada" : "")" @onmousedown="@(() => Elegir(c))" @onmousedown:preventDefault="true">
+                                    <span>@c</span>
+                                    <button type="button" title="Olvidar este correo" @onmousedown="@(() => Olvidar(c))" @onmousedown:preventDefault="true" @onmousedown:stopPropagation="true">×</button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </label>
+            <label>Contraseña@(primero ? $" (mínimo {Contrasenas.Minimo} caracteres)" : "")<input type="password" @bind="contrasena" @bind:event="oninput" autocomplete="@(primero ? "new-password" : "current-password")" @onkeydown="@(e => Enter(e, Entrar))" /></label>
+            @if (primero)
+            {
+                <label>Repite la contraseña<input type="password" @bind="repetida" @bind:event="oninput" @onkeydown="@(e => Enter(e, Entrar))" /></label>
+            }
+            @if (error is not null) { <div class="error">@error</div> }
+            <button class="btn-naranja grande" disabled="@ocupado" @onclick="Entrar">@(ocupado ? "Entrando..." : primero ? "Crear y entrar" : "Entrar")</button>
+            @if (!primero)
+            {
+                <button class="btn-sec grande" @onclick="@(() => { modo = Modo.Registro; error = null; contrasena = repetida = ""; })">Registrarse</button>
+                <p class="tenue chico centro"><button class="enlace" @onclick="@(() => { modo = Modo.Olvide; error = null; contrasena = ""; })">¿Olvidaste tu contraseña?</button></p>            }
+        }
+    </div>
+</div>
+
+@code {
+    // Voluntario = el usuario abrió "Contraseña" desde la barra superior para cambiar la suya.
+    [Parameter] public bool Voluntario { get; set; }
+    [Parameter] public EventCallback OnCerrar { get; set; }
+
+    private enum Modo { Cargando, SinConexion, PrimerAdmin, Entrar, CambiarContrasena, Registro, Espera, Olvide, NuevaContrasena }
+    private Modo modo = Modo.Cargando;
+    private string correo = "", contrasena = "", repetida = "", actual = "", nueva = "";
+    private string? error;
+    private bool ocupado;
+    private readonly string? dominio = Configuracion.DominioCorreo();
+    private List<string> recientes = CorreosRecientes.Leer();
+
+    // Lista de correos guardados: al dar clic se despliega y se va filtrando con lo que se escribe.
+    private bool lista;
+    private int marcado = -1;
+
+    private List<string> Coinciden
+    {
+        get
+        {
+            var t = correo.Trim();
+            return recientes
+                .Where(c => t == "" || c.Contains(t, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(c => c.StartsWith(t, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .Where(c => !c.Equals(t, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    private void Elegir(string c)
+    {
+        correo = c;
+        lista = false;
+    }
+
+    private void TeclaCorreo(KeyboardEventArgs e)
+    {
+        var n = Coinciden.Count;
+        if (!lista || n == 0) return;
+        if (e.Key == "ArrowDown") marcado = (marcado + 1) % n;
+        else if (e.Key == "ArrowUp") marcado = marcado <= 0 ? n - 1 : marcado - 1;
+        else if (e.Key == "Enter" && marcado >= 0) Elegir(Coinciden[marcado]);
+        else if (e.Key == "Escape") lista = false;
+    }
+
+    private void Olvidar(string c)
+    {
+        CorreosRecientes.Olvidar(c);
+        recientes = CorreosRecientes.Leer();
+        if (c.Equals(correo, StringComparison.OrdinalIgnoreCase)) correo = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Voluntario) { modo = Modo.CambiarContrasena; return; }
+        await Revisar();
+    }
+
+    private async Task Revisar()
+    {
+        modo = Modo.Cargando; error = null;
+        try { modo = await Datos.HayAdministradorAsync() ? Modo.Entrar : Modo.PrimerAdmin; }
+        catch (Exception ex)
+        {
+            modo = Modo.SinConexion;
+            error = ex is InvalidOperationException ? ex.Message
+                : $"No se pudo conectar con la base de datos. Revisa {Configuracion.Archivo} junto a TrackIN.exe.\n\n{ex.Message}";
+        }
+    }
+
+    private async Task Enter(KeyboardEventArgs e, Func<Task> accion)
+    {
+        if (e.Key == "Enter") await accion();
+    }
+
+    private async Task Entrar()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (modo == Modo.PrimerAdmin)
+            {
+                if (contrasena != repetida) throw new InvalidOperationException("Las contraseñas no coinciden.");
+                await Datos.CrearPrimerAdministradorAsync(correo, contrasena);
+            }
+            var s = await Datos.IniciarSesionAsync(correo, contrasena);
+            CorreosRecientes.Recordar(s.Correo);   // solo el correo, nunca la contraseña
+            contrasena = repetida = "";
+            Sesion.Iniciar(s);
+        }
+        catch (CuentaSinConfirmar ex) { correo = ex.Correo; modo = Modo.Espera; espera = 0; }   // aún no la habilita: a esperar
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        catch (Exception ex) { error = "No se pudo entrar: " + ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    // Registro: alta como Consulta sin confirmar, manda el correo y pasa a la pantalla de espera.
+    private string nombre = "";
+    private int espera = 60;
+
+    private async Task Registrarse()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (contrasena != repetida) throw new InvalidOperationException("Las contraseñas no coinciden.");
+            if (!Correo.Configurado)
+                throw new InvalidOperationException("El registro todavía no está disponible: falta configurar la cuenta de correo que envía las confirmaciones.");
+            var codigoCorreo = await Datos.RegistrarseAsync(nombre, correo, contrasena);
+            correo = correo.Trim().ToLowerInvariant();
+            await Correo.EnviarConfirmacionAsync(correo, nombre.Trim(), codigoCorreo);
+            espera = 60;
+            modo = Modo.Espera;
+        }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        catch (Exception ex) { error = "No se pudo registrar: " + ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    private void AlHabilitar(SesionUsuario s)
+    {
+        CorreosRecientes.Recordar(s.Correo);
+        contrasena = repetida = "";
+        Sesion.Iniciar(s);
+    }
+
+    // ---- ¿Olvidaste tu contraseña? ----
+    private string codigo = "";
+    private bool codigoListo;
+    private PeriodicTimer? reloj;
+
+    private async Task PedirCodigo()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (!Correo.Configurado)
+                throw new InvalidOperationException("El envío de correos todavía no está configurado. Pide al Administrador que lo active.");
+            correo = correo.Trim().ToLowerInvariant();
+            var pedido = await Datos.SolicitarRestablecerAsync(correo);
+            if (pedido is { } p) await Correo.EnviarRestablecerAsync(correo, p.Nombre, p.Codigo);
+            // Mismo mensaje exista o no la cuenta, para no revelar qué correos están registrados.
+            Receptor.Iniciar();
+            Receptor.Restablecer -= AlConfirmarCodigo;
+            Receptor.Restablecer += AlConfirmarCodigo;
+            codigo = ""; codigoListo = false; nueva = repetida = "";
+            modo = Modo.NuevaContrasena;
+            ContarEspera();
+        }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        catch (Exception ex) { error = "No se pudo enviar el código: " + ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    // El botón del correo avisa a TrackIN (en esta computadora) y el código se llena solo.
+    private void AlConfirmarCodigo(string correoDelEnlace, string codigoDelEnlace)
+    {
+        if (!correoDelEnlace.Equals(correo.Trim(), StringComparison.OrdinalIgnoreCase)) return;
+        _ = InvokeAsync(() => { codigo = codigoDelEnlace; codigoListo = true; error = null; StateHasChanged(); });
+    }
+
+    private async Task GuardarNueva()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (nueva != repetida) throw new InvalidOperationException("Las contraseñas nuevas no coinciden.");
+            await Datos.RestablecerContrasenaAsync(correo, codigo, nueva);
+            var s = await Datos.IniciarSesionAsync(correo, nueva);
+            CorreosRecientes.Recordar(s.Correo);
+            nueva = repetida = codigo = "";
+            Receptor.Restablecer -= AlConfirmarCodigo;
+            Sesion.Iniciar(s);
+        }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        catch (Exception ex) { error = "No se pudo cambiar la contraseña: " + ex.Message; }
+        finally { ocupado = false; }
+    }
+
+    private void VolverAEntrar()
+    {
+        Receptor.Restablecer -= AlConfirmarCodigo;
+        modo = Modo.Entrar; error = null; codigo = nueva = repetida = contrasena = "";
+    }
+
+    // Cuenta regresiva de 60 s para "Reenviar código".
+    private void ContarEspera()
+    {
+        espera = 60;
+        reloj?.Dispose();
+        reloj = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var r = reloj;
+        _ = Task.Run(async () =>
+        {
+            try { while (espera > 0 && await r.WaitForNextTickAsync()) { espera--; await InvokeAsync(StateHasChanged); } }
+            catch (ObjectDisposedException) { }
+        });
+    }
+
+    public void Dispose()
+    {
+        Receptor.Restablecer -= AlConfirmarCodigo;
+        reloj?.Dispose();
+    }
+
+    private async Task CambiarContrasena()
+    {
+        if (ocupado) return;
+        ocupado = true; error = null;
+        try
+        {
+            if (nueva != repetida) throw new InvalidOperationException("Las contraseñas nuevas no coinciden.");
+            await Datos.CambiarMiContrasenaAsync(actual, nueva);
+            actual = nueva = repetida = "";
+            await OnCerrar.InvokeAsync();
+        }
+        catch (InvalidOperationException ex) { error = ex.Message; }
+        catch (Exception ex) { error = "No se pudo cambiar: " + ex.Message; }
+        finally { ocupado = false; }
+    }
+}

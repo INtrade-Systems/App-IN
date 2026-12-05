@@ -1,0 +1,356 @@
+@page "/docmaestro"
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+@inject NavigationManager Nav
+@inject Avisos Avisos
+@inject EstadoPantallas Estado
+@inject BuscadorArchivos Buscador
+@inject IJSRuntime JS
+
+<div class="titulo-pagina">
+    <div>
+        <h1>Doc <span class="acento">Maestro</span></h1>
+        <p class="ayuda">Avance de cada documento maestro.</p>
+    </div>
+</div>
+
+
+@if (filas is not null)
+{
+    // El avance cuenta TODO: los 710 requerimientos de todos los documentos (completados, en proceso y sin empezar).
+    var total = filas.Sum(f => f.Requerimientos) + completados.Sum(f => f.Requerimientos);
+    var hechos = filas.Sum(f => f.Completados) + completados.Sum(f => f.Completados);
+    var totalDocs = filas.Count + completados.Count;
+    var sinEmpezar = filas.Count(f => f.Completados == 0);
+    var enProceso = filas.Count - sinEmpezar;
+    <div class="resumen">
+        <div class="dato total-docs">
+            <div class="total-cabecera">
+                <span class="valor">@totalDocs</span><span class="etiqueta">documentos en total</span>
+            </div>
+            <div class="barra-apilada" title="@completados.Count completados · @enProceso en proceso · @sinEmpezar sin empezar">
+                <span class="seg completo" style="width:@Pct(completados.Count, totalDocs)%"></span>
+                <span class="seg proceso" style="width:@Pct(enProceso, totalDocs)%"></span>
+                <span class="seg sin" style="width:@Pct(sinEmpezar, totalDocs)%"></span>
+            </div>
+            <div class="leyenda">
+                <span class="ley completo"><i></i>@completados.Count completados</span>
+                <span class="ley proceso"><i></i>@enProceso en proceso</span>
+                <span class="ley sin"><i></i>@sinEmpezar sin empezar</span>
+            </div>
+        </div>
+        <a class="dato interactivo" href="requerimientos?ver=realizados" title="Ver los requerimientos realizados">
+            <span class="valor">@hechos <small>/ @total</small></span><span class="etiqueta">requerimientos realizados ›</span>
+        </a>
+        <div class="dato destacado" title="@hechos de @total requerimientos realizados, contando todos los documentos">
+            <span class="valor">@(total == 0 ? "0" : (100m * hechos / total).ToString("0.#"))%</span><span class="etiqueta">avance general</span>
+        </div>
+    </div>
+}
+
+<div class="barra-herramientas">
+    @if (filas is not null)
+    {
+        <div class="vistas">
+            @foreach (var (clave, texto) in Vistas)
+            {
+                <button class="@(busqueda.Vista == clave ? "elegida" : "")" @onclick="@(() => busqueda.Vista = clave)">@texto</button>
+            }
+        </div>
+    }
+    <div class="buscador">
+        <input placeholder="Buscar documento o código..." @bind="busqueda.Texto" @bind:event="oninput" />
+        <Icono Nombre="lupa" />
+    </div>
+    <button class="btn-sec @(busqueda.Panel ? "activo" : "")" @onclick="@(() => busqueda.Panel = !busqueda.Panel)">Categorías</button>
+</div>
+
+@if (busqueda.Panel && filas is not null)
+{
+    <div class="tarjeta categorias">
+        <div class="categorias-titulo">Categorías que manejamos</div>
+        <div class="categorias-lista">
+            @foreach (var c in categorias)
+            {
+                <span class="categoria-chip">@c.Categoria @if (c.Cantidad is not null) { <b>@c.Cantidad</b> }</span>
+            }
+        </div>
+        @if (categorias.Any(c => c.Cantidad is not null))
+        {
+            <p class="tenue chico">Total: @categorias.Sum(c => c.Cantidad ?? 0) documentos</p>
+        }
+    </div>
+}
+
+@if (error is not null)
+{
+    <div class="error">@error</div>
+}
+else if (filas is null)
+{
+    <p class="tenue">Cargando...</p>
+}
+else
+{
+    var lista = Filtradas.ToList();
+    <div class="tabla-card">
+        <table>
+            <thead>
+                <tr>
+                    <th class="num-fila">#</th>
+                    <th style="width:2.8rem"></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Orden" Clave="orden" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Código" Clave="codigo" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Documento Maestro" Clave="documento" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Tipo" Clave="tipo" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="ISO 20000" Clave="iso20" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="ISO 27001" Clave="iso27" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Prioridad" Clave="prioridad" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Req." Clave="req" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Hechos" Clave="hechos" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th><FiltroColumna T="DocMaestroFila" Titulo="Avance" Clave="avance" Tabla="filtros" Filas="TodosDocs" OnCambio="Refrescar" Derecha="true" /></th>
+                    <th class="col-descripcion"><span class="th-simple">Descripción</span></th>
+                    <th class="col-comentarios"><span class="th-simple">Comentarios</span></th>
+                    <th class="col-quien">Modificó</th>
+                    <th class="acciones-col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (f, i) in lista.Select((f, i) => (f, i + 1)))
+                {
+                    var fila = f;
+                    var abierto = abiertos.Contains(f.Codigo);
+                    <tr id="doc-@f.Codigo" class="clic @(f.Completo ? "completo" : "") @(abierto ? "fila-abierta" : "") @(f.Codigo == resaltado ? "recien" : "")" @key="f.Codigo" title="Clic para ver sus requerimientos" @onclick="@(() => Alternar(fila))">
+                        <td class="num-fila">@i</td>
+                        <td class="centro"><span class="btn-detalle chico @(abierto ? "abierto" : "")"><Icono Nombre="flecha" /></span></td>
+                        <td class="tenue">@(f.Orden?.ToString("0.##", CultureInfo.InvariantCulture))</td>
+                        <td><span class="codigo-chip">@f.Codigo</span></td>
+                        <td class="fuerte">@f.Documento</td>
+                        <td>@f.Tipo</td>
+                        <td class="centro">@if (f.Iso20000 == "✔") { <Icono Nombre="check" /> }</td>
+                        <td class="centro">@if (f.Iso27001 == "✔") { <Icono Nombre="check" /> }</td>
+                        <td><span class="@Estilo.Prioridad(f.Prioridad)">@Estilo.Limpiar(f.Prioridad)</span></td>
+                        <td class="num">@f.Requerimientos</td>
+                        <td class="num">@f.Completados</td>
+                        <td class="avance">
+                            @if (f.Completo)
+                            {
+                                <span class="pill verde punto">Completado</span>
+                            }
+                            else
+                            {
+                                <div class="barra"><div style="width:@(f.Avance.ToString(CultureInfo.InvariantCulture))%"></div></div>
+                                <span class="pct">@f.Avance.ToString("0.#")%</span>
+                            }
+                        </td>
+                        <td class="texto col-descripcion">@f.Descripcion</td>
+                        <td class="texto col-comentarios">@if (!string.IsNullOrWhiteSpace(f.Comentarios)) { <span class="nota-comentario">@f.Comentarios</span> }</td>
+                        <td class="col-quien" @onclick:stopPropagation="true"><QuienCambio Cambio="@cambios.Documentos.GetValueOrDefault(f.Codigo)" Documento="f.Codigo" /></td>
+                        <td class="acciones-col" @onclick:stopPropagation="true">
+                            @if (Sesion.PuedeEditar)
+                            {
+                                <button class="btn-icono" title="Editar documento" @onclick="@(() => Nav.NavigateTo($"documento/{f.Codigo}"))"><Icono Nombre="lapiz" /></button>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(f.ArchivoPdf))
+                            {
+                                <button class="btn-icono" title="Abrir el archivo del documento" @onclick="@(() => AbrirArchivo(fila))"><Icono Nombre="documento" /></button>
+                            }
+                            @if (Sesion.EsAdmin)
+                            {
+                                <button class="btn-icono peligro" title="Eliminar documento" @onclick="@(() => porBorrar = f)"><Icono Nombre="basura" /></button>
+                            }
+                        </td>
+                    </tr>
+                    @if (abierto)
+                    {
+                        <tr class="detalle-completado" @key="@("d" + f.Codigo)">
+                            <td colspan="16">
+                                @if (requerimientos is null)
+                                {
+                                    <span class="tenue">Cargando requerimientos...</span>
+                                }
+                                else
+                                {
+                                    <ReqsDocumento Filas="@(requerimientos.GetValueOrDefault(f.Codigo) ?? new())" Cambios="cambios" OnCambio="@(() => Recalcular(fila))" />
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="pie">@lista.Count documentos@(busqueda.Vista switch { "completos" => " completados", "sin" => " sin empezar", "proceso" => " en proceso", _ => " (completados, en proceso y sin empezar)" })</p>
+}
+
+<Confirmar Visible="porBorrar is not null" VisibleChanged="@(v => { if (!v) porBorrar = null; })"
+           Titulo="Eliminar documento" Ocupado="borrando" OnConfirmar="Eliminar">
+    Se eliminará <b>@porBorrar?.Documento</b> (código @porBorrar?.Codigo) con sus <b>@porBorrar?.Requerimientos requerimientos</b>,
+    y sus evaluaciones.<br />Esta acción no se puede deshacer.
+</Confirmar>
+
+@code {
+    private List<DocMaestroFila>? filas;
+    private readonly HashSet<int> abiertos = new();                    // documentos desplegados
+    private Dictionary<int, List<RequerimientoFila>>? requerimientos;  // se leen al desplegar el primero
+
+    // Despliega / oculta los requerimientos del documento (en vez de mandar a la hoja de Requerimientos).
+    private async Task Alternar(DocMaestroFila f)
+    {
+        if (abiertos.Remove(f.Codigo)) return;
+        abiertos.Add(f.Codigo);
+        if (requerimientos is not null) return;
+        try
+        {
+            requerimientos = (await Datos.HojaRequerimientosAsync())
+                .GroupBy(r => r.CodigoMaestro).ToDictionary(g => g.Key, g => g.ToList());
+        }
+        catch (Exception ex)
+        {
+            abiertos.Remove(f.Codigo);
+            Avisos.Error("No se pudieron leer los requerimientos: " + ex.Message);
+        }
+    }
+
+    // Al marcar Sí/No dentro del documento se actualizan sus números y el avance general.
+    private async Task Recalcular(DocMaestroFila f)
+    {
+        await LeerCambios();   // el nombre de quien lo cambió se actualiza
+        var reqs = requerimientos!.GetValueOrDefault(f.Codigo) ?? new();
+        f.Completados = reqs.Count(r => r.Realizado == "Sí");
+        f.Avance = f.Requerimientos == 0 ? 0 : Math.Round(100m * f.Completados / f.Requerimientos, 1);
+        if (f.Completo && filas!.Remove(f))
+        {
+            completados.Add(f);
+            Avisos.Exito($"\"{f.Documento}\" quedó al 100%: ya cuenta como completado.");
+        }
+        else if (!f.Completo && completados.Remove(f)) filas!.Add(f);
+    }
+    private List<DocMaestroFila> completados = new();
+    private List<CategoriaResumen> categorias = new();
+    private string? error;
+    private bool borrando;
+    private DocMaestroFila? porBorrar;
+
+    // Se recuerdan entre pantallas (para el botón Regresar).
+    private FiltrosTabla<DocMaestroFila> filtros = default!;
+    private Busqueda busqueda = default!;
+
+    // Al volver de guardar un documento (?doc=15) se baja hasta su fila y se resalta.
+    [SupplyParameterFromQuery(Name = "doc")] public int? Doc { get; set; }
+    private int? resaltado;
+    private bool irAFila;
+
+    private static string Pct(int parte, int total) =>
+        (total == 0 ? 0 : 100m * parte / total).ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static readonly (string Clave, string Texto)[] Vistas =
+        { ("", "Todos"), ("completos", "Completados"), ("proceso", "En proceso"), ("sin", "Sin empezar") };
+
+    // Todos juntos: completados, en proceso y sin empezar.
+    private List<DocMaestroFila> TodosDocs => filas is null ? new() : filas.Concat(completados).ToList();
+
+    private void AbrirArchivo(DocMaestroFila f)
+    {
+        if (!Buscador.AbrirPdf(f.ArchivoPdf, null))
+            Avisos.Error("No se encontró el archivo del documento en su ruta.");
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Doc is null) return;
+        resaltado = Doc;
+        irAFila = true;
+        // Que nada lo esconda: sin búsqueda ni filtros.
+        busqueda.Texto = "";
+        busqueda.Vista = "";
+        filtros.QuitarTodo();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primera)
+    {
+        if (!irAFila || filas is null) return;
+        irAFila = false;
+        try { await JS.InvokeVoidAsync("trackin.verFila", $"doc-{resaltado}"); } catch { /* sin scroll no pasa nada */ }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        filtros = Estado.Obtener("maestro.filtros", () => new FiltrosTabla<DocMaestroFila>()
+            .Columna("orden", f => f.Orden?.ToString("0.##", CultureInfo.InvariantCulture))
+            .Columna("codigo", f => f.Codigo.ToString())
+            .Columna("documento", f => f.Documento)
+            .Columna("tipo", f => f.Tipo)
+            .Columna("iso20", f => f.Iso20000)
+            .Columna("iso27", f => f.Iso27001)
+            .Columna("prioridad", f => Estilo.Limpiar(f.Prioridad))
+            .Columna("req", f => f.Requerimientos.ToString())
+            .Columna("hechos", f => f.Completados.ToString())
+            .Columna("avance", f => f.Avance.ToString("0.#", CultureInfo.InvariantCulture)));
+        busqueda = Estado.Obtener("maestro.busqueda", () => new Busqueda());
+        await Cargar();
+    }
+
+    // Siempre por orden de elaboración: 1, 1.1, 1.2, 2, 3... (los que no tienen orden van al final).
+    private IEnumerable<DocMaestroFila> Filtradas =>
+        filtros.Aplicar(TodosDocs
+            .Where(f => busqueda.Vista switch
+            {
+                "completos" => f.Completo,
+                "proceso" => !f.Completo && f.Completados > 0,
+                "sin" => !f.Completo && f.Completados == 0,
+                _ => true
+            })
+            .Where(f => string.IsNullOrWhiteSpace(busqueda.Texto)
+                        || f.Documento.Contains(busqueda.Texto, StringComparison.OrdinalIgnoreCase)
+                        || f.Codigo.ToString() == busqueda.Texto.Trim())
+            .OrderBy(f => f.Orden is null).ThenBy(f => f.Orden).ThenBy(f => f.Codigo));
+
+    private void Refrescar() { }   // al cambiar un filtro, Blazor vuelve a dibujar la tabla
+
+    private async Task Cargar()
+    {
+        try
+        {
+            var tFilas = Datos.HojaDocMaestroAsync();
+            var tCompletados = Datos.DocumentosCompletadosAsync();
+            var tCategorias = Datos.CategoriasResumenAsync();
+            var tCambios = Datos.UltimosCambiosAsync();
+            await Task.WhenAll(tFilas, tCompletados, tCategorias, tCambios);
+            filas = tFilas.Result;
+            completados = tCompletados.Result;
+            categorias = tCategorias.Result;
+            cambios = tCambios.Result;
+        }
+        catch (Exception ex) { error = "No se pudieron leer los datos: " + ex.Message; }
+    }
+
+    // Quién hizo el último cambio de cada documento y requerimiento.
+    private UltimosCambios cambios = UltimosCambios.Vacio;
+
+    private async Task LeerCambios()
+    {
+        try { cambios = await Datos.UltimosCambiosAsync(); } catch { /* si falla, se queda el que había */ }
+    }
+
+    private async Task Eliminar()
+    {
+        if (porBorrar is null) return;
+        borrando = true;
+        try
+        {
+            await Datos.EliminarDocumentoAsync(porBorrar.Codigo);
+            Avisos.Exito($"Se eliminó \"{porBorrar.Documento}\".");
+            // Los códigos se recorrieron: se vuelve a leer todo.
+            abiertos.Clear();
+            requerimientos = null;
+            await Cargar();
+        }
+        catch (Exception ex) { Avisos.Error("No se pudo eliminar: " + ex.Message); }
+        finally
+        {
+            borrando = false;
+            porBorrar = null;
+        }
+    }
+}

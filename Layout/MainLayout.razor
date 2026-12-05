@@ -1,0 +1,129 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Nav
+@inject ITrackInDatos Datos
+@inject Sesion Sesion
+
+@if (!Sesion.Iniciada)
+{
+    <InicioSesion />
+}
+else if (cambiandoContrasena)
+{
+    <InicioSesion Voluntario="true" OnCerrar="@(() => cambiandoContrasena = false)" />
+}
+else
+{
+<div class="app @(menuOculto ? "menu-oculto" : "") @(Sesion.PuedeEditar ? "" : "solo-lectura")">
+    @* La envoltura aparta el espacio del menú; el menú encima se anima solo, sin mover la tabla en cada cuadro. *@
+    <div class="menu-envoltura">
+    <aside class="menu">
+        <div class="menu-cabecera">
+            <div class="marca-fila">
+                <a class="marca" href="" title="TrackIN · Catálogo Maestro ISO">
+                    <Logo SoloMarca="@menuOculto" />
+                </a>
+                <button class="menu-toggle" title="@(menuOculto ? "Mostrar menú" : "Ocultar menú")" aria-label="@(menuOculto ? "Mostrar menú" : "Ocultar menú")"
+                        @onclick="@(() => menuOculto = !menuOculto)">
+                    <Icono Nombre="flecha" />
+                </button>
+            </div>
+            <div class="sub">Catálogo Maestro ISO 20000 · 27001</div>
+        </div>
+
+        <nav>
+            <NavLink href="" Match="NavLinkMatch.All" title="Inicio"><Icono Nombre="lupa" /><span>Inicio</span></NavLink>
+            @if (Sesion.Rol != Rol.Publico)
+            {
+                <NavLink href="docmaestro" title="Doc Maestro"><Icono Nombre="documento" /><span>Doc Maestro</span></NavLink>
+                <NavLink href="requerimientos" title="Requerimientos"><Icono Nombre="lista" /><span>Requerimientos</span></NavLink>
+                <NavLink href="estatus" title="Estatus de Requerimientos"><Icono Nombre="info" /><span>Estatus de Requerimientos</span></NavLink>
+                <NavLink href="adicionales" title="Doc adicionales"><Icono Nombre="carpeta" /><span>Doc adicionales</span></NavLink>
+                <NavLink href="liberacion" title="Liberación"><Icono Nombre="listo" /><span>Liberación</span></NavLink>
+            }
+            @if (Sesion.EsAdmin)
+            {
+                <NavLink href="usuarios" title="Usuarios y roles"><Icono Nombre="usuarios" /><span>Usuarios y roles</span></NavLink>
+            }
+        </nav>
+
+        @if (Sesion.PuedeEditar)
+        {
+            <NavLink class="boton-nuevo" href="nuevo" title="Nuevo documento"><Icono Nombre="mas" /><span>Nuevo documento</span></NavLink>
+        }
+    </aside>
+    </div>
+
+    <div class="principal-col">
+        <header class="barra-superior">
+            <button class="btn-regresar" disabled="@(historial.Count == 0)" title="Regresar a la pantalla anterior, con tus filtros y búsqueda como los dejaste" @onclick="Regresar">
+                <Icono Nombre="atras" /> Regresar
+            </button>
+            <span class="usuario-actual" title="@Sesion.Usuario">
+                @Sesion.Nombre <span class="rol rol-@Sesion.Rol.ToString().ToLower()">@Roles.Texto(Sesion.Rol)</span>
+                <button class="btn-sec chico" title="Cambiar mi contraseña" @onclick="@(() => cambiandoContrasena = true)">Contraseña</button>
+                <button class="btn-sec chico" title="Cerrar sesión" @onclick="Salir">Salir</button>
+            </span>
+        </header>
+        <main class="contenido">
+            @if (Sesion.Rol == Rol.Publico && !EnInicio)
+            {
+                <TrackIN.Pages.Inicio />   @* el rol Público solo usa el buscador de Inicio *@
+            }
+            else
+            {
+                @Body
+            }
+        </main>
+    </div>
+
+    <ListaAvisos />
+</div>
+}
+
+@code {
+    // El layout vive mientras la app esté abierta: el menú y el historial se conservan al cambiar de pantalla.
+    private bool menuOculto;
+    private readonly Stack<string> historial = new();
+    private string actual = "";
+    private bool regresando;
+
+    private bool cambiandoContrasena;
+    private bool EnInicio => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0] == "";
+
+    private void Salir()
+    {
+        Sesion.Cerrar(Datos);
+        Nav.NavigateTo("");
+    }
+
+    private void AlCambiarSesion() => InvokeAsync(StateHasChanged);
+
+    protected override void OnInitialized()
+    {
+        actual = Nav.Uri;
+        Nav.LocationChanged += AlCambiar;
+        Sesion.Cambio += AlCambiarSesion;
+    }
+
+    private void AlCambiar(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (!regresando && e.Location != actual) historial.Push(actual);
+        regresando = false;
+        actual = e.Location;
+        StateHasChanged();
+    }
+
+    private void Regresar()
+    {
+        if (historial.Count == 0) return;
+        regresando = true;
+        Nav.NavigateTo(historial.Pop());
+    }
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= AlCambiar;
+        Sesion.Cambio -= AlCambiarSesion;
+    }
+}

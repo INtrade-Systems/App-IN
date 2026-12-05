@@ -1,0 +1,31 @@
+@inject BuscadorArchivos Buscador
+@inject Avisos Avisos
+
+@* "Dónde se cumple": la sección del documento y su página. Un clic abre el archivo del documento en esa página. *@
+
+@if (string.IsNullOrWhiteSpace(Fila.Seccion) && Fila.PaginaDocumento is null)
+{
+    <span class="tenue">—</span>
+}
+else if (string.IsNullOrWhiteSpace(Fila.ArchivoDocumento))
+{
+    <span title="El documento todavía no tiene archivo">@Fila.Seccion @if (Fila.PaginaDocumento is not null) { <span class="tenue"> · pág. @Fila.PaginaDocumento</span> }</span>
+}
+else
+{
+    <button class="enlace-pagina" title="Abrir el documento@(Fila.PaginaDocumento is null ? "" : $" en la página {Fila.PaginaDocumento}")" @onclick="Abrir" @onclick:stopPropagation="true">
+        <Icono Nombre="documento" />
+        <span>@(string.IsNullOrWhiteSpace(Fila.Seccion) ? "Abrir documento" : Fila.Seccion)</span>
+        @if (Fila.PaginaDocumento is not null) { <span class="pag">· pág. @Fila.PaginaDocumento</span> }
+    </button>
+}
+
+@code {
+    [Parameter, EditorRequired] public RequerimientoFila Fila { get; set; } = default!;
+
+    private void Abrir()
+    {
+        if (!Buscador.AbrirPdf(Fila.ArchivoDocumento, Fila.PaginaDocumento))
+            Avisos.Error("No se encontró el archivo del documento en su ruta.");
+    }
+}
