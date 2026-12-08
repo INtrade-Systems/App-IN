@@ -252,6 +252,7 @@ public sealed class DatosEjemplo : ITrackInDatos
     public Task CrearPrimerAdministradorAsync(string correo, string contrasena) => Task.CompletedTask;
     public Task<SesionUsuario> IniciarSesionAsync(string correo, string contrasena) => Task.FromResult(new SesionUsuario(correo, Rol.Administrador));
     public void CerrarSesion() { }
+    public Task<SesionUsuario?> RestaurarSesionAsync(string correo) => Task.FromResult<SesionUsuario?>(null);
     public Task CambiarMiContrasenaAsync(string actual, string nueva) => Task.CompletedTask;
     public Task<List<UsuarioRol>> UsuariosAsync() => Task.FromResult(new List<UsuarioRol>());
     public Task CambiarRolAsync(string correo, Rol rol) => Task.CompletedTask;

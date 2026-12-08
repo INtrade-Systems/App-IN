@@ -293,6 +293,7 @@ textarea { resize: vertical; }
 .chip-norma.activa { background: var(--azul); border-color: var(--azul); color: #fff; }
 .fila-archivo { display: flex; gap: .5rem; flex-wrap: wrap; }
 .fila-archivo input { flex: 1; min-width: 14rem; }
+.boton-archivo { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 
 /* Tabla de requerimientos del formulario: anchos fijos (colgroup en rem) para que todo quede alineado */
 table.formulario { table-layout: fixed; }
@@ -870,3 +871,13 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .nombre-usuario:focus { border-color: var(--azul); background: #fff; }
 .editar-usuario label { display: flex; flex-direction: column; gap: .3rem; margin-top: .7rem; font-weight: 600; font-size: .9rem; color: #3b4a63; }
 .editar-usuario label input { margin: 0; }
+
+/* Selector de archivo (NAS / esta computadora) */
+.selector-pestanas { display: flex; gap: .4rem; margin: .2rem 0 .9rem; border-bottom: 1px solid var(--borde, #e3e8f0); }
+.selector-pestanas button { background: none; border: 0; padding: .55rem .9rem; font: inherit; color: var(--texto-suave, #5b6678); cursor: pointer; border-bottom: 2px solid transparent; }
+.selector-pestanas button.activa { color: var(--naranja, #f26a21); border-bottom-color: var(--naranja, #f26a21); font-weight: 600; }
+.selector-ruta { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; color: var(--texto-suave, #5b6678); font-size: .9rem; word-break: break-all; }
+.selector-lista { max-height: 20rem; overflow: auto; border: 1px solid var(--borde, #e3e8f0); border-radius: .7rem; padding: .3rem; }
+.selector-fila { display: flex; align-items: center; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; padding: .55rem .7rem; border-radius: .5rem; font: inherit; cursor: pointer; color: var(--texto); }
+.selector-fila:hover { background: rgba(242, 106, 33, .08); }
+.selector-subir { text-align: center; padding: 2rem 1rem; }

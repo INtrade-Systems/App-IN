@@ -1,39 +1,33 @@
-using System.IO;
+using Microsoft.JSInterop;
 
 namespace TrackIN.Servicios;
 
-// Correos con los que se ha iniciado sesión en ESTA computadora (nunca contraseñas).
-// Se guardan en %LocalAppData%\TrackIN\correos.txt, el más reciente primero.
-public static class CorreosRecientes
+// Correos con los que se ha iniciado sesión en ESTE navegador (nunca contraseñas).
+// Se guardan en el propio navegador (localStorage), el más reciente primero.
+public sealed class CorreosRecientes(IJSRuntime js)
 {
     private const int Maximo = 8;
-    private static readonly string Archivo =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrackIN", "correos.txt");
 
-    public static List<string> Leer()
+    public async Task<List<string>> LeerAsync()
     {
         try
         {
-            return File.Exists(Archivo)
-                ? File.ReadAllLines(Archivo).Select(l => l.Trim()).Where(l => l.Contains('@')).Distinct(StringComparer.OrdinalIgnoreCase).Take(Maximo).ToList()
-                : new();
+            var texto = await js.InvokeAsync<string>("trackin.leerCorreos");
+            return texto.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(l => l.Contains('@')).Distinct(StringComparer.OrdinalIgnoreCase).Take(Maximo).ToList();
         }
         catch { return new(); }
     }
 
-    public static void Recordar(string correo) =>
-        Guardar(Leer().Where(c => !c.Equals(correo, StringComparison.OrdinalIgnoreCase)).Prepend(correo.Trim().ToLowerInvariant()));
+    public async Task RecordarAsync(string correo) =>
+        await GuardarAsync((await LeerAsync()).Where(c => !c.Equals(correo, StringComparison.OrdinalIgnoreCase)).Prepend(correo.Trim().ToLowerInvariant()));
 
-    public static void Olvidar(string correo) =>
-        Guardar(Leer().Where(c => !c.Equals(correo, StringComparison.OrdinalIgnoreCase)));
+    public async Task OlvidarAsync(string correo) =>
+        await GuardarAsync((await LeerAsync()).Where(c => !c.Equals(correo, StringComparison.OrdinalIgnoreCase)));
 
-    private static void Guardar(IEnumerable<string> correos)
+    private async Task GuardarAsync(IEnumerable<string> correos)
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Archivo)!);
-            File.WriteAllLines(Archivo, correos.Take(Maximo));
-        }
+        try { await js.InvokeVoidAsync("trackin.guardarCorreos", string.Join(';', correos.Take(Maximo))); }
         catch { /* si no se puede guardar, solo no se recuerda */ }
     }
 }

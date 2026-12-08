@@ -250,9 +250,9 @@ else
     // Todos juntos: completados, en proceso y sin empezar.
     private List<DocMaestroFila> TodosDocs => filas is null ? new() : filas.Concat(completados).ToList();
 
-    private void AbrirArchivo(DocMaestroFila f)
+    private async Task AbrirArchivo(DocMaestroFila f)
     {
-        if (!Buscador.AbrirPdf(f.ArchivoPdf, null))
+        if (!await Buscador.AbrirPdf(f.ArchivoPdf, null))
             Avisos.Error("No se encontró el archivo del documento en su ruta.");
     }
 

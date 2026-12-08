@@ -9,7 +9,7 @@ namespace TrackIN.Datos;
 public sealed partial class DatosSql
 {
     // Quién inició sesión en esta app (lo usa la bitácora).
-    private static string? usuarioActual;
+    private string? usuarioActual;   // cada persona que entra tiene su propia copia de DatosSql
 
     private static string Correo(string correo)
     {
@@ -45,6 +45,17 @@ SELECT Usuario, Rol, Contrasena, Confirmado, Nombre FROM dbo.USUARIO WHERE Usuar
     }
 
     public void CerrarSesion() => usuarioActual = null;
+
+    public async Task<SesionUsuario?> RestaurarSesionAsync(string correo)
+    {
+        correo = correo.Trim().ToLowerInvariant();
+        await using var cn = Conexion();
+        var u = await cn.QuerySingleOrDefaultAsync<(string Usuario, string Rol, string? Nombre)?>(
+            "SELECT Usuario, Rol, Nombre FROM dbo.USUARIO WHERE Usuario = @correo AND Activo = 1 AND Confirmado = 1 AND Contrasena IS NOT NULL;", new { correo });
+        if (u is not { } x) return null;
+        usuarioActual = x.Usuario;
+        return new SesionUsuario(x.Usuario, Roles.Leer(x.Rol), x.Nombre);
+    }
 
     // Solo funciona si todavía no hay ningún Administrador con contraseña (primera vez que se abre la app).
     public Task CrearPrimerAdministradorAsync(string correo, string contrasena) => EnTransaccion(async (cn, tx) =>

@@ -100,7 +100,7 @@ FROM dbo.DOCUMENTO_MAESTRO d WHERE d.Codigo = @codigo;", new { codigo }, tx)
         (await cn.QueryAsync<string>("SELECT Paso FROM dbo.LIBERACION_DOCUMENTO WHERE Codigo = @codigo;", new { codigo }, tx)).ToHashSet();
 
     // El rol se revisa en la base (no solo en pantalla).
-    private static async Task ExigirRolAsync(SqlConnection cn, IDbTransaction tx, Rol minimo)
+    private async Task ExigirRolAsync(SqlConnection cn, IDbTransaction tx, Rol minimo)
     {
         var rol = Roles.Leer(await cn.QuerySingleOrDefaultAsync<string?>(
             "SELECT Rol FROM dbo.USUARIO WHERE Usuario = @usuarioActual AND Activo = 1;", new { usuarioActual }, tx));

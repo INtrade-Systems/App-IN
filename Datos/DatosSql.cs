@@ -9,7 +9,7 @@ namespace TrackIN.Datos;
 // Lee y escribe directo en las TABLAS (las vistas HOJA_* se quedan para consultar desde SQL).
 public sealed partial class DatosSql : ITrackInDatos
 {
-    // Dónde está la base: en appsettings.json, junto a TrackIN.exe (ConnectionStrings:CatalogoMaestroISO).
+    // Dónde está la base: en appsettings.json, junto al programa (ConnectionStrings:CatalogoMaestroISO).
     // Para apuntar a otro servidor solo se edita ese archivo; no hay que recompilar.
     private static readonly Lazy<string> Cadena = new(Configuracion.CadenaConexion);
 

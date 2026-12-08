@@ -59,7 +59,7 @@ ORDER BY ISNULL(Nombre, Usuario);")).ToList();
 
     // ¿Puede el usuario de la sesión marcar (o desmarcar) este paso en este documento? Regresa si es suplente.
     // Lanza un aviso claro si no puede.
-    private static async Task<bool> ExigirResponsableAsync(SqlConnection cn, IDbTransaction tx, int codigo, string paso)
+    private async Task<bool> ExigirResponsableAsync(SqlConnection cn, IDbTransaction tx, int codigo, string paso)
     {
         if (usuarioActual is null) throw new InvalidOperationException("Inicia sesión primero.");
         var activo = await cn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.USUARIO WHERE Usuario = @usuarioActual AND Activo = 1;",

@@ -227,8 +227,8 @@ else
         <Desplegable Opciones="@(EvidenciaDifusion.Tipos.Select(t => new Desplegable.Opcion(t, t)).ToList())" Valor="@tipoEvidencia" ValorChanged="@(v => tipoEvidencia = v ?? tipoEvidencia)" />
         <span class="etiqueta">Archivo</span>
         <div class="fila-archivo">
-            <input readonly value="@(archivoEvidencia is null ? "" : Uri.UnescapeDataString(System.IO.Path.GetFileName(archivoEvidencia)))" placeholder="Elige el archivo" />
-            <button type="button" class="btn-sec" @onclick="ElegirArchivoEvidencia">Examinar...</button>
+            <input readonly value="@(archivoEvidencia?.Name ?? "")" placeholder="Elige el archivo" />
+            <label class="btn-sec boton-archivo">Examinar...<InputFile OnChange="ElegirArchivoEvidencia" hidden /></label>
         </div>
         <div class="modal-acciones">
             <button class="btn-sec" disabled="@ocupado" @onclick="@(() => porEvidencia = null)">Cancelar</button>
@@ -242,7 +242,7 @@ else
     private List<EvidenciaDifusion> evidencias = new();
     private DocMaestroFila? porEvidencia;
     private string tipoEvidencia = EvidenciaDifusion.Tipos[0];
-    private string? archivoEvidencia;
+    private IBrowserFile? archivoEvidencia;
 
     // Suben y quitan evidencias solo quienes hacen la difusión: el autor y los suplentes (el rol no basta).
     private bool PuedeSubirEvidencia(DocMaestroFila d) => MiPapel(d, LiberacionDoc.Difusion) is not null;
@@ -270,15 +270,27 @@ else
         </div>
     };
 
-    private void ElegirArchivoEvidencia() => archivoEvidencia = Buscador.ElegirPdf("Evidencia de la difusión") ?? archivoEvidencia;
+    private void ElegirArchivoEvidencia(InputFileChangeEventArgs e) => archivoEvidencia = e.File;
 
-    private void AbrirEvidencia(EvidenciaDifusion e)
+    private async Task AbrirEvidencia(EvidenciaDifusion e)
     {
-        if (!Buscador.AbrirPdf(e.Archivo, null)) Avisos.Error("No se encontró el archivo de la evidencia en la carpeta de evidencias.");
+        if (!await Buscador.AbrirPdf(e.Archivo, null)) Avisos.Error("No se encontró el archivo de la evidencia en la carpeta de evidencias.");
     }
 
+    // El archivo viaja del navegador al servidor, se guarda un momento con su nombre original y se copia a la carpeta de evidencias.
     private Task AgregarEvidencia() => porEvidencia is { } d && archivoEvidencia is { } a
-        ? Hacer(() => Datos.AgregarEvidenciaAsync(d.Codigo, tipoEvidencia, a), $"{d.Documento}: se agregó la evidencia ({tipoEvidencia}).", () => porEvidencia = null)
+        ? Hacer(async () =>
+          {
+              var temporal = Path.Combine(Path.GetTempPath(), "TrackIN-" + Guid.NewGuid().ToString("N"));
+              Directory.CreateDirectory(temporal);
+              try
+              {
+                  var origen = Path.Combine(temporal, string.Concat(Path.GetFileName(a.Name).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
+                  await using (var salida = File.Create(origen)) await a.OpenReadStream(BuscadorArchivos.MaximoBytes).CopyToAsync(salida);
+                  await Datos.AgregarEvidenciaAsync(d.Codigo, tipoEvidencia, origen);
+              }
+              finally { try { Directory.Delete(temporal, true); } catch { } }
+          }, $"{d.Documento}: se agregó la evidencia ({tipoEvidencia}).", () => porEvidencia = null)
         : Task.CompletedTask;
 
     private Task QuitarEvidencia(EvidenciaDifusion e) =>

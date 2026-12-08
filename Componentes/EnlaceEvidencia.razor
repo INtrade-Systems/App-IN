@@ -23,9 +23,9 @@ else
 @code {
     [Parameter, EditorRequired] public RequerimientoFila Fila { get; set; } = default!;
 
-    private void Abrir()
+    private async Task Abrir()
     {
-        if (!Buscador.AbrirPdf(Fila.ArchivoDocumento, Fila.PaginaDocumento))
+        if (!await Buscador.AbrirPdf(Fila.ArchivoDocumento, Fila.PaginaDocumento))
             Avisos.Error("No se encontró el archivo del documento en su ruta.");
     }
 }

@@ -168,10 +168,10 @@ else
     }
 
     // Abre el PDF de la norma en la página de la cláusula; si no hay archivo, abre el buscador.
-    private void AbrirNorma(RequerimientoFila r)
+    private async Task AbrirNorma(RequerimientoFila r)
     {
-        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
-            Buscador.Abrir(r.Clausula);
+        if (!await Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            await Buscador.Abrir(r.Clausula);
     }
 
     // Si se llega desde Doc Maestro (clic en un documento), se filtra por ese documento.

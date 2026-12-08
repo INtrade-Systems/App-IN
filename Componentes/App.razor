@@ -1,0 +1,48 @@
+@* Página base del sitio: carga los estilos y arranca las pantallas (Main.razor) conectadas al servidor. *@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TrackIN</title>
+    <base href="/" />
+    <link rel="icon" href="favicon.ico" />
+    <!-- Tipografía del sitio de InTrade (si no hay internet, se usa Segoe UI) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'" />
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+    <Main @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script>
+        window.trackin = {
+            // Baja hasta una fila y la deja a la vista (al volver de guardar un documento).
+            verFila: function (id) {
+                var el = document.getElementById(id);
+                if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
+            },
+            // Posición de un elemento en la ventana (para abrir los filtros pegados a su botón).
+            rect: function (el) {
+                var r = el.getBoundingClientRect();
+                return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight };
+            },
+            // Abre un archivo en una pestaña nueva.
+            abrir: function (url) { window.open(url, "_blank"); },
+            // Abre una dirección especial (como ms-word:...) con el programa de la computadora.
+            irA: function (url) { var a = document.createElement("a"); a.href = url; document.body.appendChild(a); a.click(); a.remove(); },
+            // Copia un texto al portapapeles (si el sitio no es HTTPS, se usa el método antiguo).
+            copiar: function (t) {
+                if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+                var a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select();
+                try { document.execCommand("copy"); } catch (e) { } a.remove();
+            },
+            // Correos usados en este navegador (nunca contraseñas).
+            leerCorreos: function () { try { return localStorage.getItem("trackin.correos") || ""; } catch (e) { return ""; } },
+            guardarCorreos: function (texto) { try { localStorage.setItem("trackin.correos", texto); } catch (e) { } }
+        };
+    </script>
+    <script src="js/juego.js"></script>
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

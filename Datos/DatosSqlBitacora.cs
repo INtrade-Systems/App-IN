@@ -20,7 +20,7 @@ public sealed partial class DatosSql
 
     // ---------------- Escribir en la bitácora ----------------
 
-    private static async Task RegistrarAsync(SqlConnection cn, IDbTransaction tx, int? codigo, string? documento,
+    private async Task RegistrarAsync(SqlConnection cn, IDbTransaction tx, int? codigo, string? documento,
                                              IEnumerable<Cambio> cambios, string? usuario = null)
     {
         // Codigo_Documento e ID_Requerimiento son llaves foráneas: solo se enlazan si el documento o el

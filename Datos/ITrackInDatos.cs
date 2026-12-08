@@ -41,6 +41,7 @@ public interface ITrackInDatos
     Task CrearPrimerAdministradorAsync(string correo, string contrasena);
     Task<SesionUsuario> IniciarSesionAsync(string correo, string contrasena);
     void CerrarSesion();
+    Task<SesionUsuario?> RestaurarSesionAsync(string correo);   // vuelve a abrir la sesión guardada en el navegador (null si ya no sirve)
     Task CambiarMiContrasenaAsync(string actual, string nueva);
     Task<List<UsuarioRol>> UsuariosAsync();                              // solo Administrador
     Task EditarUsuarioAsync(string correo, string nuevoCorreo, string? nombre, Rol rol);   // nombre, correo y rol

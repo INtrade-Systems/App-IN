@@ -58,7 +58,6 @@
     protected override void OnInitialized()
     {
         espera = EsperaInicial;
-        Receptor.Iniciar();
         Receptor.Confirmada += AlConfirmar;
         _ = Vigilar();
     }

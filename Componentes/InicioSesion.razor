@@ -2,6 +2,7 @@
 @inject ITrackInDatos Datos
 @inject Sesion Sesion
 @inject ReceptorConfirmacion Receptor
+@inject CorreosRecientes Recientes
 
 @* Pantalla de entrada: iniciar sesión con correo, crear el primer Administrador o cambiar la contraseña. *@
 
@@ -121,7 +122,7 @@
     private string? error;
     private bool ocupado;
     private readonly string? dominio = Configuracion.DominioCorreo();
-    private List<string> recientes = CorreosRecientes.Leer();
+    private List<string> recientes = new();
 
     // Lista de correos guardados: al dar clic se despliega y se va filtrando con lo que se escribe.
     private bool lista;
@@ -156,11 +157,18 @@
         else if (e.Key == "Escape") lista = false;
     }
 
-    private void Olvidar(string c)
+    private async Task Olvidar(string c)
     {
-        CorreosRecientes.Olvidar(c);
-        recientes = CorreosRecientes.Leer();
+        await Recientes.OlvidarAsync(c);
+        recientes = await Recientes.LeerAsync();
         if (c.Equals(correo, StringComparison.OrdinalIgnoreCase)) correo = "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool primera)
+    {
+        if (!primera) return;
+        recientes = await Recientes.LeerAsync();
+        StateHasChanged();
     }
 
     protected override async Task OnInitializedAsync()
@@ -177,7 +185,7 @@
         {
             modo = Modo.SinConexion;
             error = ex is InvalidOperationException ? ex.Message
-                : $"No se pudo conectar con la base de datos. Revisa {Configuracion.Archivo} junto a TrackIN.exe.\n\n{ex.Message}";
+                : $"No se pudo conectar con la base de datos. Pide a quien administra el servidor que revise la conexión (ConnectionStrings en {Configuracion.Archivo}) y que la cuenta tenga permiso en SQL Server.\n\n{ex.Message}";
         }
     }
 
@@ -198,7 +206,7 @@
                 await Datos.CrearPrimerAdministradorAsync(correo, contrasena);
             }
             var s = await Datos.IniciarSesionAsync(correo, contrasena);
-            CorreosRecientes.Recordar(s.Correo);   // solo el correo, nunca la contraseña
+            await Recientes.RecordarAsync(s.Correo);   // solo el correo, nunca la contraseña
             contrasena = repetida = "";
             Sesion.Iniciar(s);
         }
@@ -234,7 +242,7 @@
 
     private void AlHabilitar(SesionUsuario s)
     {
-        CorreosRecientes.Recordar(s.Correo);
+        _ = Recientes.RecordarAsync(s.Correo);
         contrasena = repetida = "";
         Sesion.Iniciar(s);
     }
@@ -256,7 +264,6 @@
             var pedido = await Datos.SolicitarRestablecerAsync(correo);
             if (pedido is { } p) await Correo.EnviarRestablecerAsync(correo, p.Nombre, p.Codigo);
             // Mismo mensaje exista o no la cuenta, para no revelar qué correos están registrados.
-            Receptor.Iniciar();
             Receptor.Restablecer -= AlConfirmarCodigo;
             Receptor.Restablecer += AlConfirmarCodigo;
             codigo = ""; codigoListo = false; nueva = repetida = "";
@@ -284,7 +291,7 @@
             if (nueva != repetida) throw new InvalidOperationException("Las contraseñas nuevas no coinciden.");
             await Datos.RestablecerContrasenaAsync(correo, codigo, nueva);
             var s = await Datos.IniciarSesionAsync(correo, nueva);
-            CorreosRecientes.Recordar(s.Correo);
+            await Recientes.RecordarAsync(s.Correo);
             nueva = repetida = codigo = "";
             Receptor.Restablecer -= AlConfirmarCodigo;
             Sesion.Iniciar(s);

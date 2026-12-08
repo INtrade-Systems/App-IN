@@ -1,0 +1,106 @@
+@using Microsoft.AspNetCore.Components.Forms
+@inject BuscadorArchivos Buscador
+
+@* Elegir el archivo de un documento: desde el NAS / servidor o subiendo uno de esta computadora. *@
+<div class="modal-fondo" @onclick="Cerrar"></div>
+<div class="modal grande selector-archivo" role="dialog">
+    <p class="ceja-modal">Elegir archivo</p>
+    <div class="selector-pestanas">
+        <button type="button" class="@(enNas ? "activa" : "")" @onclick="() => enNas = true">NAS / servidor</button>
+        <button type="button" class="@(!enNas ? "activa" : "")" @onclick="() => enNas = false">Esta computadora</button>
+    </div>
+
+    @if (enNas)
+    {
+        @if (Raices.Count == 0)
+        {
+            <p class="tenue">Aún no hay una carpeta del NAS configurada. El Administrador la agrega en <b>CarpetasPermitidas</b> (o <b>CarpetaDocumentos</b>) del archivo de configuración.</p>
+        }
+        else
+        {
+            <div class="selector-ruta">
+                @if (actual is not null) { <button type="button" class="btn-sec" @onclick="Subir">&larr; Atrás</button> }
+                <span title="@actual">@(actual ?? "Carpetas disponibles")</span>
+            </div>
+            <div class="selector-lista">
+                @if (actual is null)
+                {
+                    @foreach (var r in Raices)
+                    {
+                        <button type="button" class="selector-fila" @onclick="() => Abrir(r)">📁 <span>@r</span></button>
+                    }
+                }
+                else if (contenido is null)
+                {
+                    <p class="tenue">No se pudo abrir esta carpeta. Revisa que el servidor tenga permiso.</p>
+                }
+                else
+                {
+                    @foreach (var c in contenido.Value.Carpetas)
+                    {
+                        <button type="button" class="selector-fila" @onclick="() => Abrir(c)">📁 <span>@Path.GetFileName(c)</span></button>
+                    }
+                    @foreach (var a in contenido.Value.Archivos)
+                    {
+                        <button type="button" class="selector-fila archivo" @onclick="() => Elegir(a)">📄 <span>@Path.GetFileName(a)</span></button>
+                    }
+                    @if (!contenido.Value.Carpetas.Any() && !contenido.Value.Archivos.Any())
+                    {
+                        <p class="tenue">Esta carpeta está vacía.</p>
+                    }
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <div class="selector-subir">
+            <p>Elige un archivo de esta computadora. Se copia al servidor y queda ligado al documento.</p>
+            <label class="btn-naranja grande boton-archivo">Examinar...<InputFile OnChange="SubirArchivo" hidden /></label>
+            @if (error is not null) { <div class="error">@error</div> }
+        </div>
+    }
+
+    <div class="modal-acciones"><button type="button" class="btn-sec" @onclick="Cerrar">Cancelar</button></div>
+</div>
+
+@code {
+    // Se avisa con la dirección (file:///...) del archivo elegido.
+    [Parameter] public EventCallback<string> OnElegido { get; set; }
+    [Parameter] public EventCallback OnCerrar { get; set; }
+
+    private bool enNas = true;
+    private string? actual;
+    private (List<string> Carpetas, List<string> Archivos)? contenido;
+    private string? error;
+
+    private static List<string> Raices => EntregaArchivos.Raices();
+
+    protected override void OnInitialized()
+    {
+        // Si solo hay una carpeta, se abre directo.
+        if (Raices.Count == 1) Abrir(Raices[0]);
+    }
+
+    private void Abrir(string carpeta) { actual = carpeta; contenido = EntregaArchivos.Listar(carpeta); }
+
+    private void Subir()
+    {
+        var padre = Path.GetDirectoryName(actual!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var esRaiz = Raices.Any(r => r.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Equals(actual.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase));
+        if (esRaiz || padre is null) { actual = null; contenido = null; if (Raices.Count == 1) Abrir(Raices[0]); }
+        else Abrir(padre);
+    }
+
+    private Task Elegir(string archivo) => OnElegido.InvokeAsync(new Uri(archivo).AbsoluteUri);
+
+    private async Task SubirArchivo(InputFileChangeEventArgs e)
+    {
+        error = null;
+        try { await OnElegido.InvokeAsync(await Buscador.Subir(e.File, "documentos")); }
+        catch (Exception ex) { error = "No se pudo subir el archivo: " + ex.Message; }
+    }
+
+    private Task Cerrar() => OnCerrar.InvokeAsync();
+}

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace TrackIN.Datos;
 
-// Lee appsettings.json (junto a TrackIN.exe). La cadena de conexión NO está escrita en el código.
+// Lee appsettings.json (junto al programa). La cadena de conexión NO está escrita en el código.
 public static class Configuracion
 {
     public const string Archivo = "appsettings.json";
@@ -61,7 +61,7 @@ public static class Configuracion
     public static string CadenaConexion()
     {
         if (!File.Exists(Ruta))
-            throw new InvalidOperationException($"No se encontró {Archivo} junto a TrackIN.exe ({Ruta}).");
+            throw new InvalidOperationException($"No se encontró {Archivo} junto al programa ({Ruta}).");
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(Ruta),

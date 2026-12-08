@@ -75,9 +75,9 @@ else
         finally { ocupados.Remove(r.Id); }
     }
 
-    private void AbrirNorma(RequerimientoFila r)
+    private async Task AbrirNorma(RequerimientoFila r)
     {
-        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
-            Buscador.Abrir(r.Clausula);
+        if (!await Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            await Buscador.Abrir(r.Clausula);
     }
 }

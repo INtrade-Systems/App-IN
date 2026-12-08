@@ -294,16 +294,16 @@
     private static string NormasDe(DocMaestroFila d) =>
         string.Join(" + ", new[] { string.IsNullOrEmpty(d.Iso20000) ? null : "ISO 20000", string.IsNullOrEmpty(d.Iso27001) ? null : "ISO 27001" }.Where(x => x is not null));
 
-    private void AbrirArchivo(string? ruta, int? pagina)
+    private async Task AbrirArchivo(string? ruta, int? pagina)
     {
-        if (!Buscador.AbrirPdf(ruta, pagina))
+        if (!await Buscador.AbrirPdf(ruta, pagina))
             Avisos.Error("No se encontró el archivo en su ruta.");
     }
 
-    private void AbrirNorma(RequerimientoFila r)
+    private async Task AbrirNorma(RequerimientoFila r)
     {
-        if (!Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
-            Buscador.Abrir(r.Clausula);
+        if (!await Buscador.AbrirPdf(r.ArchivoNorma, r.PaginaNorma))
+            await Buscador.Abrir(r.Clausula);
     }
 
     // Lleva a Doc adicionales con la búsqueda de esa evidencia ya escrita.

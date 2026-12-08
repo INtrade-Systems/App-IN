@@ -4,7 +4,11 @@
 @inject ITrackInDatos Datos
 @inject Sesion Sesion
 
-@if (!Sesion.Iniciada)
+@if (!Sesion.Restaurada)
+{
+    <p class="tenue" style="padding:2rem">Cargando TrackIN...</p>
+}
+else if (!Sesion.Iniciada)
 {
     <InicioSesion />
 }
@@ -97,6 +101,12 @@ else
     }
 
     private void AlCambiarSesion() => InvokeAsync(StateHasChanged);
+
+    // Al abrir o recargar la página se recupera la sesión guardada en este navegador (si sigue vigente).
+    protected override async Task OnAfterRenderAsync(bool primera)
+    {
+        if (primera) await Sesion.RestaurarAsync(Datos);
+    }
 
     protected override void OnInitialized()
     {

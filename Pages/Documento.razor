@@ -4,6 +4,7 @@
 @inject ITrackInDatos Datos
 @inject NavigationManager Nav
 @inject BuscadorArchivos Buscador
+@inject IJSRuntime JS
 @inject Avisos Avisos
 @inject Sesion Sesion
 
@@ -130,8 +131,8 @@ else
             <div class="campo c4">
                 <span class="etiqueta">Archivo del documento</span>
                 <div class="fila-archivo">
-                    <input @bind="RutaPdf" placeholder="Ruta del archivo" />
-                    <button type="button" class="btn-sec" @onclick="ExaminarPdf">Examinar...</button>
+                    <input readonly value="@(Path.GetFileName(RutaPdf))" placeholder="Sin archivo" />
+                    <button type="button" class="btn-sec" title="Elige un archivo del NAS o de esta computadora" @onclick="() => elegirArchivo = true">Elegir archivo...</button>
                     @if (Plantillas.Configurada && string.IsNullOrWhiteSpace(doc.ArchivoPdf))
                     {
                         <button type="button" class="btn-sec" title="Crea el archivo del documento a partir de la plantilla oficial" @onclick="CrearDesdePlantilla"><Icono Nombre="mas" /> Crear desde plantilla</button>
@@ -139,6 +140,7 @@ else
                     @if (!string.IsNullOrWhiteSpace(doc.ArchivoPdf))
                     {
                         <button type="button" class="btn-sec" @onclick="AbrirPdf"><Icono Nombre="documento" /> Abrir</button>
+                        <button type="button" class="btn-sec" title="Copia la ruta para abrir el archivo directo desde el NAS con Word" @onclick="CopiarRuta">Copiar ruta</button>
                     }
                 </div>
                 <span class="nota">Se abre desde Doc Maestro y desde Estatus, al dar clic en una sección.</span>
@@ -298,12 +300,18 @@ else
 }
 </div>
 
+@if (elegirArchivo)
+{
+    <SelectorArchivo OnElegido="ArchivoElegido" OnCerrar="() => elegirArchivo = false" />
+}
+
 @code {
     [Parameter] public int? Codigo { get; set; }
 
     private bool EsNuevo => Codigo is null;
 
     private DocumentoEdicion? doc;
+    private string? archivoInicial;   // el archivo que ya tenía el documento al abrirlo (solo se revisa si lo cambian)
     private IReadOnlyList<Desplegable.Opcion> opcionesAutor = Array.Empty<Desplegable.Opcion>();
     private string nombreOriginal = "";
     private HashSet<string> idsBase = new(StringComparer.OrdinalIgnoreCase);
@@ -377,6 +385,7 @@ else
             else
             {
                 doc = await Datos.DocumentoAsync(Codigo!.Value);
+                archivoInicial = doc?.ArchivoPdf;
                 if (doc is not null) Preparar(doc);
             }
         }
@@ -489,36 +498,45 @@ else
     }
 
     // Copia la plantilla oficial a la carpeta de documentos con el nombre "código - nombre" y la deja ligada.
-    private void CrearDesdePlantilla()
+    private async Task CrearDesdePlantilla()
     {
         try
         {
             var archivo = Plantillas.Crear(doc!.Codigo, doc.Nombre);
             doc.ArchivoPdf = new Uri(archivo).AbsoluteUri;
             Avisos.Exito("Archivo creado desde la plantilla. Guarda el documento para conservar la liga.");
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(archivo) { UseShellExecute = true });
+            await Buscador.AbrirPdf(doc.ArchivoPdf, null);   // se abre en Word (si está en el NAS) para empezar a escribir
         }
         catch (Exception ex) { Avisos.Error(ex.Message); }
     }
 
-    private void ExaminarPdf()
-    {
-        var ruta = Buscador.ElegirPdf("Archivo del documento");
-        if (ruta is not null) doc!.ArchivoPdf = ruta;
-    }
-
     // Abre el archivo del documento justo en la página donde se cumple este requerimiento.
-    private void AbrirPagina(RequerimientoEdicion r)
+    private async Task AbrirPagina(RequerimientoEdicion r)
     {
         if (string.IsNullOrWhiteSpace(doc!.ArchivoPdf))
             Avisos.Error("Primero agrega el archivo del documento (arriba, en \"Archivo del documento\").");
-        else if (!Buscador.AbrirPdf(doc.ArchivoPdf, r.PaginaDocumento))
+        else if (!await Buscador.AbrirPdf(doc.ArchivoPdf, r.PaginaDocumento))
             Avisos.Error("No se encontró el archivo del documento en su ruta.");
     }
 
-    private void AbrirPdf()
+    private bool elegirArchivo;
+
+    private void ArchivoElegido(string direccion)
     {
-        if (!Buscador.AbrirPdf(doc!.ArchivoPdf, null))
+        doc!.ArchivoPdf = direccion;
+        elegirArchivo = false;
+    }
+
+    private async Task CopiarRuta()
+    {
+        var ruta = RutaPdf;
+        await JS.InvokeVoidAsync("trackin.copiar", ruta);
+        Avisos.Exito("Ruta copiada. Pégala en Word (Archivo > Abrir) o en el explorador para abrir el archivo directo.");
+    }
+
+    private async Task AbrirPdf()
+    {
+        if (!await Buscador.AbrirPdf(doc!.ArchivoPdf, null))
             Avisos.Error("No se encontró el archivo en esa ruta.");
     }
 
@@ -537,6 +555,14 @@ else
         var ids = doc.Requerimientos.Select(r => r.Id.Trim().ToUpperInvariant()).ToList();
         var repetido = ids.GroupBy(x => x).FirstOrDefault(g => g.Count() > 1);
         if (repetido is not null) return $"El ID {repetido.Key} está repetido en la lista.";
+
+        // Si cambiaron el archivo, debe existir en el servidor y estar en una carpeta permitida (CarpetaDocumentos, CarpetasPermitidas...).
+        if (!string.IsNullOrWhiteSpace(doc.ArchivoPdf) && doc.ArchivoPdf != archivoInicial)
+        {
+            var local = Uri.TryCreate(doc.ArchivoPdf, UriKind.Absolute, out var u) && u.IsFile ? u.LocalPath : doc.ArchivoPdf;
+            if (!File.Exists(local)) return "El servidor no encuentra ese archivo. Revisa la ruta y que el servidor tenga acceso a esa carpeta.";
+            if (!EntregaArchivos.Permitido(local)) return "Esa carpeta no está permitida. Pide al Administrador que la agregue en CarpetasPermitidas.";
+        }
 
         var enOtro = doc.Requerimientos.FirstOrDefault(r => !r.Existente && idsBase.Contains(r.Id.Trim()));
         if (enOtro is not null) return $"El ID {enOtro.Id} ya existe en otro documento. Usa otro.";

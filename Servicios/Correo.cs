@@ -12,13 +12,14 @@ namespace TrackIN.Servicios;
 public static class Correo
 {
     public static bool Configurado => Configuracion.Valor("CorreoServidor") is not null && Configuracion.Valor("CorreoUsuario") is not null;
-    public static int Puerto => int.TryParse(Configuracion.Valor("PuertoConfirmacion"), out var p) ? p : 51515;
+    // Dirección con la que se entra a TrackIN desde la red de la empresa (va dentro de los botones de los correos).
+    public static string Direccion => (Configuracion.Valor("DireccionPublica") ?? "http://localhost:5000").TrimEnd('/');
 
     public static string Enlace(string correo, string codigo) =>
-        $"http://localhost:{Puerto}/confirmar?c={Uri.EscapeDataString(correo)}&k={Uri.EscapeDataString(codigo)}";
+        $"{Direccion}/confirmar?c={Uri.EscapeDataString(correo)}&k={Uri.EscapeDataString(codigo)}";
 
     public static string EnlaceRestablecer(string correo, string codigo) =>
-        $"http://localhost:{Puerto}/restablecer?c={Uri.EscapeDataString(correo)}&k={Uri.EscapeDataString(codigo)}";
+        $"{Direccion}/restablecer?c={Uri.EscapeDataString(correo)}&k={Uri.EscapeDataString(codigo)}";
 
     public static Task EnviarConfirmacionAsync(string correo, string nombre, string codigo) =>
         EnviarAsync(correo, nombre, "Habilita tu cuenta de TrackIN", Html(nombre, codigo, Enlace(correo, codigo),

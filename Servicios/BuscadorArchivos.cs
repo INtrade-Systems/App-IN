@@ -1,100 +1,64 @@
-using System.Diagnostics;
-using System.IO;
-using System.Windows;
-using Microsoft.Win32;
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.JSInterop;
 
 namespace TrackIN.Servicios;
 
-// Abre archivos desde la app: el PDF de la norma o del documento (en la página exacta),
-// o el buscador de archivos de Windows si no hay ruta guardada.
-public sealed class BuscadorArchivos
+// Abre en el navegador los archivos que guarda el servidor (el PDF de la norma o del documento, en la página exacta)
+// y recibe los archivos que la gente sube.
+public sealed class BuscadorArchivos(EntregaArchivos entrega, IJSRuntime js, Sesion sesion, Avisos avisos)
 {
-    // Abre el buscador de archivos y, si el usuario elige uno, lo abre con su programa predeterminado.
-    public void Abrir(string? clausula)
-    {
-        var archivo = Elegir(string.IsNullOrWhiteSpace(clausula)
-            ? "Selecciona un archivo"
-            : $"Cláusula {clausula} - selecciona un archivo");
-        if (archivo is not null)
-            Process.Start(new ProcessStartInfo(archivo) { UseShellExecute = true });
-    }
+    public const long MaximoBytes = 50 * 1024 * 1024;
 
-    // Muestra el buscador y regresa la ruta como "file:///..." (como se guarda en la base), o null si se cancela.
-    public string? ElegirPdf(string titulo)
+    // Abre un archivo guardado en la base ("file:///...") en una pestaña nueva, en la página indicada si es PDF.
+    // Regresa false si no existe en el servidor (para que la pantalla avise).
+    public async Task<bool> AbrirPdf(string? ruta, int? pagina)
     {
-        var archivo = Elegir(titulo);
-        return archivo is null ? null : new Uri(archivo).AbsoluteUri;
-    }
+        if (!sesion.Iniciada || string.IsNullOrWhiteSpace(ruta)) return false;
+        var local = Uri.TryCreate(ruta, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : ruta;
+        var enlace = entrega.Enlace(local);
+        if (enlace is null) return false;
 
-    // Abre un PDF guardado en la base ("file:///C:/...pdf") en la página indicada.
-    // Regresa false si la ruta no existe (para que la pantalla avise o abra el buscador).
-    public bool AbrirPdf(string? ruta, int? pagina)
-    {
-        if (string.IsNullOrWhiteSpace(ruta) || !Uri.TryCreate(ruta, UriKind.Absolute, out var uri) || !uri.IsFile)
-            return false;
-        if (!File.Exists(uri.LocalPath))
-            return false;
-
-        // Los PDF se abren en el navegador predeterminado (Brave, Chrome, Edge, Firefox...), en la página indicada.
-        // Si el navegador ya está abierto, sale como pestaña nueva en esa misma ventana.
-        if (Path.GetExtension(uri.LocalPath).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+        // Word, Excel y PowerPoint en una ruta de red (NAS): se abren en el Office de la computadora de quien da el clic,
+        // como al abrir un adjunto de Outlook. Office abre y guarda directo en el NAS con los permisos de esa persona.
+        if (local.StartsWith(@"\\") && EsquemaOffice(Path.GetExtension(local)) is { } esquema)
         {
-            var url = pagina is > 0 ? $"{uri.AbsoluteUri}#page={pagina}" : uri.AbsoluteUri;
-            if (AbrirEnNavegador(url)) return true;
+            await js.InvokeVoidAsync("trackin.irA", $"{esquema}:ofe|u|{local.Replace(" ", "%20")}");
+            return true;
         }
-
-        // Cualquier otro archivo (Word, Excel...) se abre con su programa.
-        Process.Start(new ProcessStartInfo(uri.LocalPath) { UseShellExecute = true });
+        if (pagina is > 0 && Path.GetExtension(local).Equals(".pdf", StringComparison.OrdinalIgnoreCase)) enlace += $"#page={pagina}";
+        await js.InvokeVoidAsync("trackin.abrir", enlace);
         return true;
     }
 
-    // Lee del registro de Windows cuál es el navegador predeterminado y le pasa la dirección.
-    // Los navegadores, cuando ya están abiertos, la reciben como pestaña nueva (no como otra ventana).
-    private static bool AbrirEnNavegador(string url)
+    // Programa de Office que abre cada tipo de archivo (null = no es de Office: se ve o se descarga en el navegador).
+    private static string? EsquemaOffice(string extension) => extension.ToLowerInvariant() switch
     {
-        try
-        {
-            const string asociaciones = @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\";
-            using var eleccion = Registry.CurrentUser.OpenSubKey(asociaciones + @"https\UserChoice")
-                                 ?? Registry.CurrentUser.OpenSubKey(asociaciones + @"http\UserChoice");
-            var progId = eleccion?.GetValue("ProgId") as string;
-            if (string.IsNullOrWhiteSpace(progId)) return false;
+        ".doc" or ".docx" or ".docm" or ".dot" or ".dotx" => "ms-word",
+        ".xls" or ".xlsx" or ".xlsm" or ".csv" => "ms-excel",
+        ".ppt" or ".pptx" or ".pptm" => "ms-powerpoint",
+        _ => null,
+    };
 
-            using var clave = Registry.ClassesRoot.OpenSubKey(progId + @"\shell\open\command");
-            var comando = (clave?.GetValue("") as string)?.Trim();
-            if (string.IsNullOrWhiteSpace(comando)) return false;
-
-            // Ej.: "C:\...\brave.exe" --single-argument %1  ->  programa + argumentos
-            string programa, argumentos;
-            if (comando.StartsWith('"'))
-            {
-                var fin = comando.IndexOf('"', 1);
-                programa = comando[1..fin];
-                argumentos = comando[(fin + 1)..].Trim();
-            }
-            else
-            {
-                var espacio = comando.IndexOf(' ');
-                programa = espacio < 0 ? comando : comando[..espacio];
-                argumentos = espacio < 0 ? "" : comando[(espacio + 1)..].Trim();
-            }
-            if (!File.Exists(programa)) return false;
-
-            argumentos = argumentos.Contains("%1") ? argumentos.Replace("%1", url) : $"{argumentos} \"{url}\"".Trim();
-            Process.Start(new ProcessStartInfo(programa, argumentos) { UseShellExecute = false });
-            return true;
-        }
-        catch { return false; }   // si algo falla, se abre con el programa predeterminado de Windows
+    // Cuando la norma no tiene archivo: antes se abría el buscador de Windows; ahora solo se avisa.
+    public Task Abrir(string? clausula)
+    {
+        avisos.Error(string.IsNullOrWhiteSpace(clausula)
+            ? "No se encontró el archivo de la norma."
+            : $"No se encontró el archivo de la norma para la cláusula {clausula}.");
+        return Task.CompletedTask;
     }
 
-    private static string? Elegir(string titulo) =>
-        Application.Current.Dispatcher.Invoke(() =>
-        {
-            var dialogo = new OpenFileDialog
-            {
-                Title = titulo,
-                Filter = "Todos los archivos (*.*)|*.*"
-            };
-            return dialogo.ShowDialog() == true ? dialogo.FileName : null;
-        });
+    // Guarda en el servidor el archivo que la persona eligió en su computadora y regresa su ruta ("file:///...").
+    public async Task<string> Subir(IBrowserFile archivo, string subcarpeta)
+    {
+        var nombre = string.Concat(Path.GetFileName(archivo.Name).Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        // Cada archivo va en su propia carpeta con la fecha, para que dos con el mismo nombre no se pisen.
+        var carpeta = Path.Combine(EntregaArchivos.CarpetaArchivos, subcarpeta, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(carpeta);
+        var destino = Path.Combine(carpeta, nombre);
+        await using (var salida = File.Create(destino))
+            await archivo.OpenReadStream(MaximoBytes).CopyToAsync(salida);
+        return new Uri(destino).AbsoluteUri;
+    }
+
 }

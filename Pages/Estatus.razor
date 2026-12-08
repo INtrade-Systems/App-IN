@@ -221,10 +221,10 @@ else
         else busqueda.Texto = s.Valor;
     }
 
-    private void AbrirDocumento(EstatusFila e)
+    private async Task AbrirDocumento(EstatusFila e)
     {
         // La página se usa por dentro para abrir el PDF justo ahí, aunque ya no se muestra.
-        if (!Buscador.AbrirPdf(e.ArchivoDocumento, e.PaginaDocumento))
+        if (!await Buscador.AbrirPdf(e.ArchivoDocumento, e.PaginaDocumento))
             Avisos.Error($"No se encontró el archivo del documento {e.Documento}.");
     }
 
