@@ -1,7 +1,10 @@
 @page "/"
 @inject Sesion Sesion
+@inject ITrackInDatos Datos
+@inject NavigationManager Nav
+@inject AvisosCorreo AvisosCorreo
 
-@* Pantalla de inicio: buscador general sobre toda la información del catálogo. *@
+@* Pantalla de inicio: buscador general sobre toda la información del catálogo y "Mis pendientes". *@
 
 <div class="inicio @(buscando ? "buscando" : "")">
     <div class="inicio-titulo">
@@ -23,12 +26,78 @@
                 <span class="ejemplo">@campo</span>
             }
         </div>
+
+        <section class="pendientes">
+            <div class="pendientes-titulo">
+                <h2>Mis pendientes @if (pendientes is { Count: > 0 }) { <span class="contador">@pendientes.Count</span> }</h2>
+                @if (pendientes is { Count: > 0 })
+                {
+                    <span class="chico tenue">
+                        @if (Cuantos(Pendiente.Vencido) is > 0 and var v) { <span class="pend-marca vencido"></span>@($"{v} vencido{(v == 1 ? "" : "s")}") }
+                        @if (Cuantos(Pendiente.PorVencer) is > 0 and var p) { <span class="pend-marca por-vencer"></span>@($"{p} por vencer") }
+                    </span>
+                }
+            </div>
+            @if (error is not null)
+            {
+                <div class="error chico">No se pudieron cargar tus pendientes: @error</div>
+            }
+            else if (pendientes is null)
+            {
+                <p class="tenue chico">Cargando...</p>
+            }
+            else if (pendientes.Count == 0)
+            {
+                <p class="pendientes-vacio">No tienes pendientes. Aquí aparecerán los pasos de liberación que te toque marcar y las fechas de entrega de tus documentos.</p>
+            }
+            else
+            {
+                <ul class="pendientes-lista">
+                    @foreach (var p in pendientes)
+                    {
+                        <li class="pendiente @p.Nivel" title="Abrir en Liberación" @onclick="@(() => Nav.NavigateTo("/liberacion"))">
+                            <span class="pend-marca @p.Nivel"></span>
+                            <div class="pend-texto">
+                                <b>@p.Que</b>
+                                <span>@p.Doc.Codigo · @p.Doc.Documento</span>
+                                <span class="chico tenue">@p.Detalle</span>
+                            </div>
+                            @if (p.Vence is { } vence)
+                            {
+                                <span class="pend-vence @p.Nivel">@Pendientes.TextoVence(vence, DateTime.Today)</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
     }
 </div>
 
 @code {
     private bool buscando;
+    private List<Pendiente>? pendientes;
+    private string? error;
 
     private static readonly string[] campos =
         { "Documento", "Código maestro", "ID de requerimiento", "Cláusula", "Requisito", "Norma", "Evidencia" };
+
+    private int Cuantos(string nivel) => pendientes?.Count(p => p.Nivel == nivel) ?? 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // La hoja Doc Maestro no trae los que están al 100%: se juntan las dos listas (igual que en Liberación).
+            var docs = Datos.HojaDocMaestroAsync();
+            var completos = Datos.DocumentosCompletadosAsync();
+            var pasos = Datos.LiberacionesAsync();
+            var responsables = Datos.ResponsablesAsync();
+            await Task.WhenAll(docs, completos, pasos, responsables);
+            pendientes = Pendientes.De(Sesion.Usuario, docs.Result.Concat(completos.Result).ToList(),
+                                       pasos.Result, responsables.Result, DateTime.Today);
+        }
+        catch (Exception ex) { error = ex.Message; }
+        _ = AvisosCorreo.RevisarAsync();   // avisos por correo pendientes (si están encendidos; máximo cada 30 min)
+    }
 }

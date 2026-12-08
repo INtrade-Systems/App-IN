@@ -720,6 +720,27 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .inicio-ejemplos .ejemplo { background: #edf1f6; color: #3e4c62; padding: .2rem .7rem; border-radius: 999px; }
 .inicio-ejemplos .ejemplo b { color: #1d2a40; font-weight: 700; margin-right: .2rem; }
 .inicio-ejemplos .ejemplo b::after { content: ":"; }
+
+/* Inicio: Mis pendientes */
+.pendientes { max-width: 46rem; margin: 2rem auto 0; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: .9rem; box-shadow: var(--sombra); padding: 1rem 1.2rem; }
+.pendientes-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.pendientes-titulo h2 { margin: 0 0 .6rem; }
+.pendientes-titulo .chico { display: flex; align-items: center; gap: .35rem; }
+.pendientes-titulo .chico .pend-marca:not(:first-child) { margin-left: .6rem; }
+.pendientes-vacio { margin: 0; color: var(--tenue); font-size: .9rem; }
+.pendientes-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .45rem; max-height: 22rem; overflow-y: auto; }
+.pendiente { display: flex; align-items: center; gap: .75rem; padding: .6rem .8rem; border: 1px solid var(--borde); border-left: 4px solid var(--azul, #0960b6); border-radius: .6rem; cursor: pointer; transition: background .12s; }
+.pendiente:hover { background: var(--fondo); }
+.pendiente.vencido { border-left-color: var(--rojo); background: var(--rojo-claro); }
+.pendiente.por-vencer { border-left-color: var(--naranja); background: var(--naranja-claro); }
+.pend-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pend-texto > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pend-marca { flex-shrink: 0; width: .6rem; height: .6rem; border-radius: 50%; background: var(--azul, #0960b6); display: inline-block; }
+.pend-marca.vencido { background: var(--rojo); }
+.pend-marca.por-vencer { background: var(--naranja); }
+.pend-vence { flex-shrink: 0; font-size: .82rem; font-weight: 700; color: var(--tenue); white-space: nowrap; }
+.pend-vence.vencido { color: var(--rojo); }
+.pend-vence.por-vencer { color: var(--naranja-oscuro); }
 .resultado-campo { margin-top: .25rem; font-size: .88rem; color: #2d3a50; }
 
 /* ---------- Liberación ---------- */
@@ -727,6 +748,8 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .liberacion-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .55rem; }
 .liberacion-estado { margin-left: auto; }
 .liberacion-estado .desplegable { min-width: 9.5rem; }
+.lib-cambio { margin-left: auto; display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem; color: var(--tenue, #6b7280); }
+.lib-cambio + .liberacion-estado { margin-left: .75rem; }
 .estado-doc { font-size: .75rem; font-weight: 700; padding: .15rem .6rem; border-radius: 999px; }
 .estado-proceso { background: #edf1f6; color: #3e4c62; }
 .estado-editable { background: var(--amarillo-claro); color: var(--amarillo); }
@@ -736,6 +759,17 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .paso { display: flex; gap: .55rem; align-items: flex-start; padding: .55rem .65rem; border: 1px dashed var(--borde); border-radius: .7rem; }
 .paso.hecho { border-style: solid; border-color: #bfe6cc; background: #f3fbf6; }
 .paso.siguiente { border-style: solid; border-color: var(--naranja); }
+/* Vista de avance (quien no tiene función): hecho, actual y pendiente se distinguen a simple vista. */
+.vista-avance .paso.hecho { border-color: var(--verde); background: var(--verde-claro); }
+.vista-avance .paso.hecho .paso-texto > b { color: #12753a; }
+.vista-avance .paso.siguiente { border: 2px solid var(--naranja); background: var(--naranja-claro); box-shadow: 0 6px 16px rgba(255, 105, 0, .15); }
+.vista-avance .paso:not(.hecho):not(.siguiente) { opacity: .55; }
+.paso-etiqueta { align-self: flex-start; font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; background: var(--naranja); border-radius: 999px; padding: .05rem .5rem; }
+.lib-barra { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; margin: .1rem 0 .65rem; }
+.lib-barra span { height: .35rem; border-radius: 999px; background: #e6eaf0; }
+.lib-barra .hecho { background: var(--verde); }
+.lib-barra .actual { background: var(--naranja); }
+.liberacion-doc.terminada { border-color: var(--verde); box-shadow: inset 4px 0 0 var(--verde); }
 .paso-marca { flex: 0 0 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .8rem; background: #edf1f6; color: #3e4c62; }
 .paso.hecho .paso-marca { background: var(--verde, #22a447); color: #fff; }
 .paso.siguiente .paso-marca { background: var(--naranja); color: #fff; }
@@ -743,6 +777,46 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .paso-texto .btn-naranja.chico { align-self: flex-start; padding: .25rem .7rem; }
 .form-modal > textarea { width: 100%; margin: .8rem 0; padding: .55rem .7rem; border: 1px solid var(--borde); border-radius: .5rem; font: inherit; box-sizing: border-box; }
 @media (max-width: 1000px) { .pasos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Responsables de la liberación */
+.paso-pueden { font-size: .78rem; color: var(--azul-oscuro); }
+.paso-sin { font-size: .78rem; font-weight: 700; color: #b4470a; background: var(--naranja-claro); border-radius: .4rem; padding: .15rem .45rem; align-self: flex-start; }
+.paso-motivo { color: #8a4b00; }
+.lib-motivo textarea { border-color: var(--naranja); }
+.ayuda-roles { flex-shrink: 0; margin: .6rem 0 .2rem; }
+.ayuda-roles summary { cursor: pointer; font-weight: 600; color: var(--azul-oscuro); font-size: .9rem; }
+.ayuda-roles .roles-ayuda { margin: .8rem 0 .6rem; }
+.funciones-titulo { margin: .4rem 0 0; }
+.resp-avisos { flex-shrink: 0; margin-top: .9rem; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: .8rem; box-shadow: var(--sombra); padding: .9rem 1.1rem; margin-bottom: .9rem; }
+.resp-avisos-fila { display: flex; align-items: flex-start; gap: .9rem; }
+.resp-avisos-fila > div { display: flex; flex-direction: column; gap: .25rem; }
+.resp-avisos-fila .switch { margin-top: .15rem; }
+.resp-avisos-lista { margin-top: .7rem; }
+.resp-avisos-lista summary { cursor: pointer; font-weight: 600; color: var(--azul-oscuro); font-size: .9rem; }
+.tabla-compacta { width: 100%; border-collapse: collapse; margin-top: .5rem; font-size: .85rem; }
+.tabla-compacta th { text-align: left; color: var(--tenue); font-weight: 600; padding: .35rem .5rem; border-bottom: 1px solid var(--borde); }
+.tabla-compacta td { padding: .35rem .5rem; border-bottom: 1px solid var(--borde); vertical-align: top; }
+.resp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.resp-paso { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: .9rem; padding: .9rem 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.resp-paso h2 { font-size: 1.02rem; margin: 0; color: var(--azul-oscuro); display: flex; align-items: center; gap: .5rem; }
+.resp-paso .paso-marca { background: var(--naranja); color: #fff; }
+.resp-norma { font-size: .75rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--naranja-oscuro); margin-top: .2rem; }
+.resp-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
+.resp-lista li { display: flex; align-items: center; gap: .5rem; background: #f6f8fc; border-radius: .55rem; padding: .35rem .5rem; }
+.resp-lista .tl-persona { flex: 1; }
+.resp-tipo { font-size: .72rem; font-weight: 700; padding: .1rem .5rem; border-radius: 999px; background: var(--azul-claro); color: var(--azul-oscuro); }
+.resp-tipo.suplente { background: var(--naranja-claro); color: var(--naranja-oscuro); }
+.resp-vacio { font-size: .82rem; color: #b4470a; }
+.resp-agregar { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.resp-agregar .desplegable { min-width: 13rem; flex: 1; }
+@media (max-width: 1000px) { .resp-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Evidencias de la difusión */
+.evidencias { margin-top: .35rem; padding-top: .45rem; border-top: 1px dashed var(--borde); display: flex; flex-direction: column; gap: .3rem; }
+.evidencias-titulo { font-size: .75rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--azul-oscuro); }
+.evidencia { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; font-size: .82rem; }
+.evidencia .enlace { font-weight: 700; }
+.evidencias .btn-sec.chico { align-self: flex-start; }
 
 /* Restablecer contraseña */
 .codigo-listo { border-color: #22a447 !important; background: #f3fbf6 !important; }
@@ -760,6 +834,7 @@ button.quien:hover { background: var(--azul); border-color: var(--azul); color: 
 .lib-guia-estado { display: inline-flex; align-items: center; gap: .3rem; margin: .15rem .7rem 0 0; white-space: nowrap; }
 .paso-desc { font-size: .8rem; color: var(--tenue); line-height: 1.35; }
 .paso-quien { font-size: .8rem; color: #1d6b3a; }
+.vista-avance .paso-quien { color: #12753a; font-weight: 600; }
 .paso-comentario { font-style: italic; }
 .lib-avance { font-size: .78rem; font-weight: 700; color: var(--naranja-oscuro); background: var(--naranja-claro); padding: .15rem .6rem; border-radius: 999px; }
 .lib-avance.terminado { color: #1d6b3a; background: #e8f6ed; }

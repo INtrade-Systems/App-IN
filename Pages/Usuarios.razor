@@ -2,6 +2,7 @@
 @inject ITrackInDatos Datos
 @inject Sesion Sesion
 @inject Avisos Avisos
+@inject AvisosCorreo AvisosCorreo
 
 @* Solo el Administrador: quién entra a TrackIN y con qué rol. Se guarda en la tabla USUARIO. *@
 
@@ -18,28 +19,27 @@
 }
 else
 {
+    <details class="ayuda-roles">
+    <summary>¿Qué hace cada rol y cada función?</summary>
     <div class="roles-ayuda">
-        <div><b>Público</b>Solo busca y consulta los documentos publicados.</div>
-        <div><b>Consulta</b>Ve toda la información y abre los PDF.</div>
+        <div><b>@Roles.Texto(Rol.Consulta)</b>Busca y consulta los documentos, ve toda la información, abre los PDF y sigue el avance de la liberación.</div>
         <div><b>Editor</b>Además crea y edita documentos, requerimientos, evaluaciones y doc adicionales.</div>
-        <div><b>Administrador</b>Además elimina documentos, cambia códigos y administra usuarios.</div>
+        <div><b>Administrador</b>Además elimina documentos, cambia códigos, administra usuarios y asigna funciones.</div>
     </div>
+    <h3 class="funciones-titulo">Funciones en la liberación</h3>
+    <div class="roles-ayuda">
+        @foreach (var f in FuncionLiberacion.Lista)
+        {
+            <div><b>@f.Nombre</b>@f.QueHace</div>
+        }
+        <div><b>Autor</b>Se elige en cada documento: hace su difusión y sube las evidencias.</div>
+    </div>
+    <p class="tenue chico">Los pasos de la liberación los hace solo quien tiene la <b>función</b> que le corresponde. El rol no basta, ni siquiera el de Administrador. Flujo: el autor termina → Control documental revisa → autoriza el de la norma del documento → Control documental publica → el autor hace la difusión.</p>
+    </details>
 
     @if (usuarios is not null)
     {
-        <div class="barra-herramientas">
-            <div class="vistas">
-                @foreach (var (clave, texto) in filtrosRol)
-                {
-                    <button class="@(filtro == clave ? "elegida" : "")" @onclick="@(() => filtro = clave)">@texto <span class="cuenta">@usuarios.Count(u => Pasa(u, clave))</span></button>
-                }
-            </div>
-            <div class="buscador">
-                <input placeholder="Buscar por nombre o correo..." @bind="buscar" @bind:event="oninput" />
-                <Icono Nombre="lupa" />
-            </div>
-        </div>
-        <p class="tenue chico">Las personas se registran solas desde la pantalla de inicio de sesión y entran como Consulta. Aquí puedes cambiarles el rol.</p>
+        <p class="tenue chico">Las personas se registran solas desde la pantalla de inicio de sesión y entran como @Roles.Texto(Rol.Consulta). Aquí puedes cambiarles el rol.</p>
     }
 
     @if (error is not null) { <div class="error">@error</div> }
@@ -52,7 +52,7 @@ else
     {
         <div class="tabla-card">
             <table>
-                <thead><tr><th class="num-fila">#</th><th>Nombre</th><th>Correo</th><th>Rol</th><th></th></tr></thead>
+                <thead><tr><th class="num-fila">#</th><th>Nombre</th><th>Correo</th><th>Rol</th><th>Función</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var (u, i) in Visibles.Select((u, i) => (u, i)))
                     {
@@ -69,6 +69,14 @@ else
                                 else
                                 {
                                     <Desplegable Compacto="true" Opciones="opciones" Valor="@Roles.Texto(u.Rol)" ValorChanged="@(v => Cambiar(u, v))" />
+                                }
+                            </td>
+                            <td>
+                                @{ var funcion = FuncionDe(u.Usuario); }
+                                @if (yo) { <span class="@(funcion == FuncionLiberacion.Ninguna ? "tenue" : "")" title="Tu propia función la cambia otro Administrador">@funcion</span> }
+                                else
+                                {
+                                    <Desplegable Compacto="true" Opciones="@OpcionesFuncion(funcion)" Valor="@funcion" ValorChanged="@(v => CambiarFuncion(u, v))" />
                                 }
                             </td>
                             <td class="acciones-col">
@@ -110,6 +118,63 @@ else
         </div>
     }
 
+    @if (usuarios is not null)
+    {
+        <section class="resp-avisos">
+            <div class="resp-avisos-fila">
+                <label class="switch" title="@(encendidos ? "Apagar" : "Encender") los avisos por correo">
+                    <input type="checkbox" checked="@encendidos" disabled="@ocupado" @onchange="@(e => CambiarAvisos((bool)(e.Value ?? false)))" /><span></span>
+                </label>
+                <div>
+                    <b>Avisos por correo: @(encendidos ? "encendidos" : "apagados")</b>
+                    <span class="chico tenue">
+                        @if (encendidos)
+                        {
+                            <text>Se avisa por correo cuando a alguien le toca un paso y cuando un plazo está por vencer o vencido (cada aviso una sola vez). Se revisa al abrir Inicio y al marcar un paso.</text>
+                        }
+                        else
+                        {
+                            <text>No se manda ningún correo. "Mis pendientes" de Inicio sigue funcionando igual.</text>
+                        }
+                    </span>
+                    @if (!Servicios.Correo.Configurado)
+                    {
+                        <span class="chico paso-sin">La cuenta de correo no está configurada en appsettings.json: aunque esté encendido, no se manda nada.</span>
+                    }
+                    @if (AvisosCorreo.UltimoError is { } ue)
+                    {
+                        <span class="chico paso-sin">Último error al enviar (@AvisosCorreo.UltimoErrorFecha?.ToString("dd/MM HH:mm")): @ue</span>
+                    }
+                </div>
+            </div>
+            <details class="resp-avisos-lista">
+                <summary>Últimos avisos enviados (@ultimos.Count)</summary>
+                @if (ultimos.Count == 0)
+                {
+                    <p class="tenue chico">Todavía no se ha mandado ningún aviso.</p>
+                }
+                else
+                {
+                    <table class="tabla-compacta">
+                        <thead><tr><th>Fecha</th><th>Para</th><th>Aviso</th><th>Documento</th><th>Vence</th></tr></thead>
+                        <tbody>
+                            @foreach (var a in ultimos)
+                            {
+                                <tr>
+                                    <td>@a.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td title="@a.Usuario">@a.Nombre</td>
+                                    <td><span class="pill @(a.Tipo == AvisoCorreo.Vencido ? "roja" : a.Tipo == AvisoCorreo.PorVencer ? "amarilla" : "verde")">@a.Tipo</span> @a.Paso</td>
+                                    <td>@a.Codigo · @a.Documento</td>
+                                    <td>@(a.Vence?.ToString("dd/MM/yyyy") ?? "—")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </details>
+        </section>
+    }
+
     <Confirmar Visible="@(porQuitar is not null)" VisibleChanged="@(v => { if (!v) porQuitar = null; })"
                Titulo="Quitar acceso" TextoBoton="Quitar acceso" Ocupado="ocupado" OnConfirmar="Quitar">
         <b>@porQuitar?.Usuario</b> ya no podrá entrar a TrackIN. Lo que cambió antes sigue en la bitácora.
@@ -119,26 +184,13 @@ else
 @code {
     private static readonly Desplegable.Opcion[] opciones =
     {
-        new("Público", "Público"),
-        new("Consulta", "Consulta"),
+        new(Roles.Texto(Rol.Consulta), Roles.Texto(Rol.Consulta)),
         new("Editor", "Editor"),
         new("Administrador", "Administrador"),
     };
 
     private List<UsuarioRol>? usuarios;
-    private string buscar = "", filtro = "";
-
-    private static readonly (string Clave, string Texto)[] filtrosRol =
-    {
-        ("", "Todos"), ("Administrador", "Administradores"), ("Editor", "Editores"), ("Consulta", "Consulta"), ("Público", "Público"), ("pendiente", "Sin confirmar"),
-    };
-
-    private static bool Pasa(UsuarioRol u, string filtro) =>
-        filtro == "" || (filtro == "pendiente" ? !u.Confirmado : Roles.Texto(u.Rol) == filtro);
-
-    private IEnumerable<UsuarioRol> Visibles => (usuarios ?? new()).Where(u => Pasa(u, filtro))
-        .Where(u => buscar.Trim() == "" || u.Usuario.Contains(buscar.Trim(), StringComparison.OrdinalIgnoreCase)
-                    || (u.NombreCompleto ?? "").Contains(buscar.Trim(), StringComparison.OrdinalIgnoreCase));
+    private IEnumerable<UsuarioRol> Visibles => usuarios ?? new();
     private UsuarioRol? porQuitar;
     private bool ocupado;
     private string? error;
@@ -149,7 +201,7 @@ else
     }
 
     private UsuarioRol? editando;
-    private string eNombre = "", eCorreo = "", eRol = "Consulta";
+    private string eNombre = "", eCorreo = "", eRol = Roles.Texto(Rol.Consulta);
 
     private void AbrirEdicion(UsuarioRol u)
     {
@@ -167,9 +219,49 @@ else
 
     private async Task Cargar()
     {
-        try { usuarios = await Datos.UsuariosAsync(); }
+        try
+        {
+            var t1 = Datos.UsuariosAsync();
+            var t2 = Datos.ResponsablesAsync();
+            var t3 = Datos.AvisosCorreoEncendidosAsync();
+            var t4 = Datos.UltimosAvisosAsync();
+            await Task.WhenAll(t1, t2, t3, t4);
+            usuarios = t1.Result;
+            responsables = t2.Result;
+            encendidos = t3.Result;
+            ultimos = t4.Result;
+        }
         catch (Exception ex) { error = ex.Message; }
     }
+
+    // ---- Función en la liberación ----
+    private List<ResponsablePaso> responsables = new();
+    private bool encendidos;
+    private List<AvisoCorreo> ultimos = new();
+
+    private string FuncionDe(string usuario) =>
+        FuncionLiberacion.De(responsables.Where(r => string.Equals(r.Usuario, usuario, StringComparison.OrdinalIgnoreCase)));
+
+    private static IReadOnlyList<Desplegable.Opcion> OpcionesFuncion(string actual)
+    {
+        var lista = new List<Desplegable.Opcion> { new(FuncionLiberacion.Ninguna, FuncionLiberacion.Ninguna, "tenue") };
+        lista.AddRange(FuncionLiberacion.Lista.Select(f => new Desplegable.Opcion(f.Nombre, f.Nombre)));
+        if (actual == FuncionLiberacion.Mixta) lista.Add(new(FuncionLiberacion.Mixta, FuncionLiberacion.Mixta, "tenue"));
+        return lista;
+    }
+
+    private Task CambiarFuncion(UsuarioRol u, string? funcion) =>
+        funcion is null || funcion == FuncionDe(u.Usuario) || funcion == FuncionLiberacion.Mixta ? Task.CompletedTask : Hacer(async () =>
+        {
+            await Datos.CambiarFuncionAsync(u.Usuario, funcion);
+            Avisos.Exito(funcion == FuncionLiberacion.Ninguna ? $"{u.Nombre} ya no tiene función en la liberación." : $"{u.Nombre}: {funcion}.");
+        });
+
+    private Task CambiarAvisos(bool encender) => Hacer(async () =>
+    {
+        await Datos.CambiarAvisosCorreoAsync(encender);
+        Avisos.Exito(encender ? "Avisos por correo encendidos." : "Avisos por correo apagados: no se manda ningún correo.");
+    });
 
     private Task Cambiar(UsuarioRol u, string? rol) =>
         rol is null || rol == Roles.Texto(u.Rol) ? Task.CompletedTask : Hacer(async () =>

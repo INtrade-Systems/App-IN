@@ -31,6 +31,31 @@ public static class Correo
             "Recibimos una solicitud para cambiar la contraseña de tu cuenta de TrackIN. Elige una nueva con este botón.", "Elegir contraseña nueva",
             "El código vence en 30 minutos. Si tú no lo pediste, ignora este correo: tu contraseña sigue igual."));
 
+    // Aviso de la liberación ("te toca", "por vencer", "vencido"): texto y una ficha con el documento.
+    public static Task EnviarAvisoAsync(string correo, string nombre, string asunto, string intro, string documento, string detalle, string? color = null)
+    {
+        string H(string s) => WebUtility.HtmlEncode(s);
+        var html = $$"""
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>TrackIN</title></head>
+<body style="margin:0;background:#f6f8fc;font-family:Segoe UI,Arial,sans-serif;color:#15233d">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
+<table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border:1px solid #e2e8f2;border-radius:16px;padding:32px">
+<tr><td style="font-size:24px;font-weight:800">Track<span style="color:#ff6900">IN</span></td></tr>
+<tr><td style="padding-top:18px;font-size:16px">Hola, <b>{{H(nombre)}}</b>:</td></tr>
+<tr><td style="padding-top:8px;font-size:15px;line-height:1.5;color:#3b4a63">{{H(intro)}}</td></tr>
+<tr><td style="padding:20px 0 6px">
+  <div style="border:1px solid #e2e8f2;border-left:4px solid {{color ?? "#0960b6"}};border-radius:10px;padding:14px 16px">
+    <div style="font-size:15px;font-weight:700">{{H(documento)}}</div>
+    <div style="padding-top:4px;font-size:14px;color:#3b4a63">{{H(detalle)}}</div>
+  </div>
+</td></tr>
+<tr><td style="padding-top:14px;font-size:13px;color:#66748b">Ábrelo en TrackIN, en Liberación o en "Mis pendientes" de Inicio.</td></tr>
+<tr><td style="padding-top:14px;font-size:12px;color:#66748b">Aviso automático de TrackIN.</td></tr>
+</table></td></tr></table></body></html>
+""";
+        return EnviarAsync(correo, nombre, asunto, html);
+    }
+
     private static async Task EnviarAsync(string correo, string nombre, string asunto, string html)
     {
         if (!Configurado)

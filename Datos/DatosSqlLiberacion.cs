@@ -12,15 +12,21 @@ public sealed partial class DatosSql
     public async Task<List<PasoLiberacion>> LiberacionesAsync()
     {
         await using var cn = Conexion();
-        return (await cn.QueryAsync<PasoLiberacion>(
-            "SELECT Codigo, Paso, Usuario, Fecha, Comentario FROM dbo.LIBERACION_DOCUMENTO ORDER BY Codigo, Fecha;")).ToList();
+        return (await cn.QueryAsync<PasoLiberacion>(@"
+SELECT l.Codigo, l.Paso, l.Usuario, l.Fecha, l.Comentario, l.Motivo, u.Nombre AS NombreUsuario
+FROM dbo.LIBERACION_DOCUMENTO l LEFT JOIN dbo.USUARIO u ON u.Usuario = l.Usuario
+ORDER BY l.Codigo, l.Fecha;")).ToList();
     }
 
-    public Task MarcarPasoAsync(int codigo, string paso, string? comentario) => EnTransaccion(async (cn, tx) =>
+    // Solo marcan los responsables del paso (ver DatosSqlResponsables.cs). Un suplente debe dar el motivo.
+    public Task MarcarPasoAsync(int codigo, string paso, string? comentario, string? motivo = null) => EnTransaccion(async (cn, tx) =>
     {
-        await ExigirRolAsync(cn, tx, Rol.Editor);
         var i = Array.IndexOf(LiberacionDoc.Pasos, paso);
         if (i < 0) throw new InvalidOperationException("Paso desconocido.");
+        var suplente = await ExigirResponsableAsync(cn, tx, codigo, paso);
+        motivo = string.IsNullOrWhiteSpace(motivo) ? null : motivo.Trim();
+        if (suplente && motivo is null) throw new InvalidOperationException("Marcas como suplente: escribe el motivo.");
+        if (!suplente) motivo = null;
         var doc = await DocLiberacionAsync(cn, tx, codigo);
         if (doc.Total == 0 || doc.Hechos < doc.Total)
             throw new InvalidOperationException("El documento todavía tiene requerimientos pendientes.");
@@ -32,9 +38,10 @@ public sealed partial class DatosSql
 
         comentario = string.IsNullOrWhiteSpace(comentario) ? null : comentario.Trim();
         await cn.ExecuteAsync(@"
-INSERT INTO dbo.LIBERACION_DOCUMENTO (Codigo, Paso, Usuario, Comentario) VALUES (@codigo, @paso, @usuarioActual, @comentario);",
-            new { codigo, paso, usuarioActual, comentario = Corto(comentario, 500) }, tx);
-        var cambios = new List<Cambio> { new("Liberación", null, paso, null, comentario is null ? "Marcado" : $"Marcado · {comentario}") };
+INSERT INTO dbo.LIBERACION_DOCUMENTO (Codigo, Paso, Usuario, Comentario, Motivo) VALUES (@codigo, @paso, @usuarioActual, @comentario, @motivo);",
+            new { codigo, paso, usuarioActual, comentario = Corto(comentario, 500), motivo = Corto(motivo, 500) }, tx);
+        var texto = "Marcado" + (motivo is null ? "" : $" como suplente · Motivo: {motivo}") + (comentario is null ? "" : $" · {comentario}");
+        var cambios = new List<Cambio> { new("Liberación", null, paso, null, texto) };
         if (paso == LiberacionDoc.Publicacion && doc.Estado != "Público")
         {
             await cn.ExecuteAsync("UPDATE dbo.DOCUMENTO_MAESTRO SET Estado = N'Público' WHERE Codigo = @codigo;", new { codigo }, tx);
@@ -45,7 +52,7 @@ INSERT INTO dbo.LIBERACION_DOCUMENTO (Codigo, Paso, Usuario, Comentario) VALUES 
 
     public Task DesmarcarPasoAsync(int codigo, string paso) => EnTransaccion(async (cn, tx) =>
     {
-        await ExigirRolAsync(cn, tx, Rol.Editor);
+        await ExigirResponsableAsync(cn, tx, codigo, paso);
         var i = Array.IndexOf(LiberacionDoc.Pasos, paso);
         var marcados = await PasosMarcadosAsync(cn, tx, codigo);
         if (i < 0 || !marcados.Contains(paso)) return;
@@ -62,15 +69,19 @@ INSERT INTO dbo.LIBERACION_DOCUMENTO (Codigo, Paso, Usuario, Comentario) VALUES 
         await RegistrarAsync(cn, tx, codigo, doc.Nombre, cambios);
     });
 
-    // En proceso / Editable las pone un Editor; Obsoleto (o sacarlo de Obsoleto) solo el Administrador.
-    // Público solo se pone marcando "Publicación".
+    // En proceso / Editable las pone un Editor. Obsoleto (o sacarlo de Obsoleto) solo los responsables de
+    // "Publicación" (titular o suplente); el rol, aunque sea Administrador, no basta. Público solo se pone marcando "Publicación".
     public Task CambiarEstadoAsync(int codigo, string estado) => EnTransaccion(async (cn, tx) =>
     {
         if (!LiberacionDoc.Estados.Contains(estado) || estado == "Público")
             throw new InvalidOperationException("Para publicar un documento hay que marcar el paso \"Publicación\".");
         var doc = await DocLiberacionAsync(cn, tx, codigo);
         if (doc.Estado == estado) return;
-        await ExigirRolAsync(cn, tx, estado == "Obsoleto" || doc.Estado == "Obsoleto" ? Rol.Administrador : Rol.Editor);
+        if (estado == "Obsoleto" || doc.Estado == "Obsoleto")
+            try { await ExigirResponsableAsync(cn, tx, codigo, LiberacionDoc.Publicacion); }
+            catch (InvalidOperationException) { throw new InvalidOperationException("Marcar o quitar «Obsoleto» le toca a Control documental o al Director (suplente)."); }
+        else
+            await ExigirRolAsync(cn, tx, Rol.Editor);
         if (doc.Estado == "Público" && estado != "Obsoleto")
             throw new InvalidOperationException("Está publicado: para regresarlo, desmarca \"Publicación\" o márcalo como obsoleto.");
         await cn.ExecuteAsync("UPDATE dbo.DOCUMENTO_MAESTRO SET Estado = @estado WHERE Codigo = @codigo;", new { codigo, estado }, tx);

@@ -20,8 +20,13 @@ public sealed class DocMaestroFila
     public string? Estado { get; set; }
     public string? ArchivoPdf { get; set; }   // archivo del documento (PDF, Word...)
     public string EstadoDocumento { get; set; } = "En proceso";   // En proceso / Editable / Público / Obsoleto
+    public string? Autor { get; set; }         // correo del autor (dueño) del documento
+    public string? AutorNombre { get; set; }   // su nombre, si la cuenta lo tiene
+    public string? Normas { get; set; }        // "ISO 20000,ISO 27001"
+    public DateTime? FechaEntrega { get; set; } // fecha en que el autor debe entregar el documento (opcional)
 
     public bool Completo => Requerimientos > 0 && Completados == Requerimientos;
+    public IEnumerable<string> ListaNormas => (Normas ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
 public sealed class RequerimientoFila
@@ -103,6 +108,8 @@ public sealed class DocumentoEdicion
     public string? Descripcion { get; set; }
     public string? Comentarios { get; set; }
     public string? ArchivoPdf { get; set; }
+    public string? Autor { get; set; }           // correo del autor (dueño): hace la difusión
+    public DateTime? FechaEntrega { get; set; }  // opcional
     public bool Activo { get; set; } = true;     // false = archivado por una persona
     public bool Iso20000 { get; set; }
     public bool Iso27001 { get; set; }
@@ -177,11 +184,18 @@ public sealed record UltimosCambios(Dictionary<int, UltimoCambio> Documentos, Di
 // Se guardan en la tabla USUARIO (relacionada con BITACORA_CAMBIOS). Cada quien entra con su correo.
 public enum Rol { SinAcceso = 0, Publico = 1, Consulta = 2, Editor = 3, Administrador = 4 }
 
-// Cómo se escribe cada rol en la base y en pantalla ("Público" lleva acento; el enum no puede).
+// Cómo se escribe cada rol.
+//   Valor: lo que se guarda en la base (USUARIO.Rol); no cambia aunque cambie el nombre en pantalla.
+//   Texto: lo que ve la persona. Para renombrar el rol de solo lectura basta con cambiar NombreConsulta.
 public static class Roles
 {
-    public static string Texto(Rol r) => r == Rol.Publico ? "Público" : r.ToString();
-    public static Rol Leer(string? s) => s == "Público" ? Rol.Publico : Enum.TryParse<Rol>(s, out var r) ? r : Rol.SinAcceso;
+    public const string NombreConsulta = "Lector";
+
+    public static string Valor(Rol r) => r == Rol.Publico ? "Público" : r.ToString();
+    public static string Texto(Rol r) => r == Rol.Consulta ? NombreConsulta : Valor(r);
+    // "Público" y "Lector" son un solo rol: quien quedó como Público entra como Lector.
+    public static Rol Leer(string? s) =>
+        s == "Público" ? Rol.Consulta : s == NombreConsulta ? Rol.Consulta : Enum.TryParse<Rol>(s, out var r) ? r : Rol.SinAcceso;
 }
 
 public sealed record UsuarioRol(string Usuario, Rol Rol, string? NombreCompleto = null, bool Confirmado = true, DateTime? Alta = null)
@@ -203,6 +217,8 @@ public static class LiberacionDoc
     // En orden: no se puede marcar un paso sin el anterior.
     public static readonly string[] Pasos = { "Revisión de control documental", "Autorización", "Publicación", "Difusión" };
     public const string Publicacion = "Publicación";
+    public const string Autorizacion = "Autorización";
+    public const string Difusion = "Difusión";
     public static readonly string[] Estados = { "En proceso", "Editable", "Público", "Obsoleto" };
 
     // Qué es cada paso, en palabras de quien lo marca (se muestra en la pantalla Liberación).
@@ -233,7 +249,65 @@ public static class LiberacionDoc
     };
 }
 
-public sealed record PasoLiberacion(int Codigo, string Paso, string Usuario, DateTime Fecha, string? Comentario)
+public sealed record PasoLiberacion(int Codigo, string Paso, string Usuario, DateTime Fecha, string? Comentario, string? Motivo, string? NombreUsuario)
 {
-    public string Nombre => Utilidades.Nombres.Corto(Usuario);
+    public string Nombre => string.IsNullOrWhiteSpace(NombreUsuario) ? Utilidades.Nombres.Corto(Usuario) : NombreUsuario;
+    public bool ComoSuplente => !string.IsNullOrWhiteSpace(Motivo);
+}
+
+// Quién puede marcar un paso de la liberación (tabla RESPONSABLE_PASO). Norma solo aplica a Autorización.
+public sealed record ResponsablePaso(int Id, string Paso, string? Norma, string Usuario, string Tipo, string? NombreUsuario)
+{
+    public const string Titular = "Titular";
+    public const string Suplente = "Suplente";
+    public string Nombre => string.IsNullOrWhiteSpace(NombreUsuario) ? Utilidades.Nombres.Corto(Usuario) : NombreUsuario;
+    public bool EsSuplente => Tipo == Suplente;
+}
+
+// Un archivo que prueba la difusión de un documento (tabla EVIDENCIA_DIFUSION).
+// Función de una cuenta en la liberación. Se elige en "Usuarios y roles" y se guarda como filas de RESPONSABLE_PASO.
+// El autor de cada documento (difusión) se elige en el propio documento.
+public sealed record FuncionLiberacion(string Nombre, string QueHace, (string Paso, string? Norma, string Tipo)[] Pasos)
+{
+    public const string Ninguna = "Sin función", Mixta = "Personalizada";
+
+    public static readonly FuncionLiberacion[] Lista =
+    {
+        new("Control documental", "Revisa (formato, código, nombre, versión) y publica los documentos.",
+            new[] { (LiberacionDoc.Pasos[0], (string?)null, ResponsablePaso.Titular), (LiberacionDoc.Publicacion, (string?)null, ResponsablePaso.Titular) }),
+        new("Autoriza ISO 27001", "Autoriza los documentos que cubren ISO 27001.",
+            new[] { (LiberacionDoc.Autorizacion, (string?)"ISO 27001", ResponsablePaso.Titular) }),
+        new("Autoriza ISO 20000", "Autoriza los documentos que cubren ISO 20000.",
+            new[] { (LiberacionDoc.Autorizacion, (string?)"ISO 20000", ResponsablePaso.Titular) }),
+        new("Director (suplente)", "Puede cubrir la publicación y la difusión, escribiendo el motivo.",
+            new[] { (LiberacionDoc.Publicacion, (string?)null, ResponsablePaso.Suplente), (LiberacionDoc.Difusion, (string?)null, ResponsablePaso.Suplente) }),
+    };
+
+    // Nombre de la función que corresponde a las filas de una persona.
+    public static string De(IEnumerable<ResponsablePaso> filas)
+    {
+        var mias = filas.Select(r => (r.Paso, r.Norma, r.Tipo)).ToHashSet();
+        if (mias.Count == 0) return Ninguna;
+        return Lista.FirstOrDefault(f => f.Pasos.ToHashSet().SetEquals(mias))?.Nombre ?? Mixta;
+    }
+}
+
+// Un aviso por correo ya enviado (tabla AVISO_CORREO).
+public sealed record AvisoCorreo(int Id, int Codigo, string Documento, string Usuario, string? NombreUsuario,
+                                 string Tipo, string Paso, DateTime? Vence, DateTime Fecha)
+{
+    public const string TeToca = "Te toca", PorVencer = "Por vencer", Vencido = "Vencido";
+    public string Nombre => string.IsNullOrWhiteSpace(NombreUsuario) ? Usuario : NombreUsuario!;
+}
+
+public sealed record EvidenciaDifusion(int Id, int Codigo, string Tipo, string Archivo, string NombreOriginal, string Usuario, DateTime Fecha, string? NombreUsuario)
+{
+    public static readonly string[] Tipos = { "Fotografía", "Lista de asistencia", "Presentación", "Otro" };
+    public string Nombre => string.IsNullOrWhiteSpace(NombreUsuario) ? Utilidades.Nombres.Corto(Usuario) : NombreUsuario;
+}
+
+// Una cuenta activa para elegirla en una lista (autor, responsables).
+public sealed record UsuarioCorto(string Usuario, string? Nombre)
+{
+    public string Texto => string.IsNullOrWhiteSpace(Nombre) ? Usuario : $"{Nombre} · {Usuario}";
 }

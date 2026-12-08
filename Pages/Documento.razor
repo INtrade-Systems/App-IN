@@ -13,7 +13,7 @@
 @if (!Sesion.PuedeEditar)
 {
     <h1>Documento</h1>
-    <div class="error">Tu rol es <b>Consulta</b>: puedes ver la información, pero no crear ni editar documentos.</div>
+    <div class="error">Tu rol es <b>@Roles.Texto(Rol.Consulta)</b>: puedes ver la información, pero no crear ni editar documentos.</div>
     <p><a class="btn-sec" href="docmaestro">Ir a Doc Maestro</a></p>
 }
 else if (cargando)
@@ -109,6 +109,16 @@ else
                 </div>
                 <span class="nota">@TextoNormas</span>
             </div>
+
+            <div class="campo c2">
+                <span class="etiqueta">Autor</span>
+                <Desplegable Opciones="opcionesAutor" Vacio="(sin autor)" @bind-Valor="doc.Autor" />
+                <span class="nota">Dueño del documento: lo trabaja y hace la difusión cuando se publica.</span>
+            </div>
+            <label class="c2">Fecha de entrega
+                <input type="date" @bind="doc.FechaEntrega" />
+                <span class="nota">Opcional. Hasta cuándo debe el autor entregarlo a revisión; aparece en sus pendientes.</span>
+            </label>
 
             <label class="c2">Descripción
                 <textarea rows="2" @bind="doc.Descripcion" placeholder="¿De qué trata el documento?"></textarea>
@@ -294,6 +304,7 @@ else
     private bool EsNuevo => Codigo is null;
 
     private DocumentoEdicion? doc;
+    private IReadOnlyList<Desplegable.Opcion> opcionesAutor = Array.Empty<Desplegable.Opcion>();
     private string nombreOriginal = "";
     private HashSet<string> idsBase = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<Desplegable.Opcion> opcionesCategoria = Array.Empty<Desplegable.Opcion>();
@@ -348,7 +359,10 @@ else
         {
             var tCategorias = Datos.CategoriasAsync();
             var tIds = Datos.IdsRequerimientosAsync();
-            await Task.WhenAll(tCategorias, tIds);
+            var tUsuarios = Datos.UsuariosActivosAsync();
+            await Task.WhenAll(tCategorias, tIds, tUsuarios);
+            opcionesAutor = new[] { new Desplegable.Opcion("", "(sin autor)", "tenue") }
+                .Concat(tUsuarios.Result.Select(u => new Desplegable.Opcion(u.Usuario, u.Texto))).ToList();
             opcionesCategoria = new[] { new Desplegable.Opcion("", "(sin categoría)", "tenue") }
                 .Concat(tCategorias.Result.Select(c => new Desplegable.Opcion(c, c))).ToList();
             idsBase = new HashSet<string>(tIds.Result, StringComparer.OrdinalIgnoreCase);

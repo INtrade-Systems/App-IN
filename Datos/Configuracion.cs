@@ -35,6 +35,29 @@ public static class Configuracion
         catch { return null; }
     }
 
+    // Días para hacer la difusión después de publicar: PlazoDifusionPorTipo ("Manual=14; Política=14")
+    // si trae el tipo del documento; si no, PlazoDifusionDias; si tampoco, 7.
+    public static int PlazoDifusion(string? tipo)
+    {
+        if (!string.IsNullOrWhiteSpace(tipo) && Valor("PlazoDifusionPorTipo") is { } porTipo)
+            foreach (var par in porTipo.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var p = par.Split('=', 2, StringSplitOptions.TrimEntries);
+                if (p.Length == 2 && string.Equals(p[0], tipo.Trim(), StringComparison.OrdinalIgnoreCase) && int.TryParse(p[1], out var d) && d > 0)
+                    return d;
+            }
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(Ruta),
+                new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (json.RootElement.TryGetProperty("PlazoDifusionDias", out var v)
+                && (v.ValueKind == JsonValueKind.Number ? v.TryGetInt32(out var n) : int.TryParse(v.GetString(), out n)) && n > 0)
+                return n;
+        }
+        catch { }
+        return 7;
+    }
+
     public static string CadenaConexion()
     {
         if (!File.Exists(Ruta))

@@ -36,7 +36,7 @@ VALUES (@correo, @nombre, N'Consulta', @h, 0, @c, @vence);", p, tx);
                 await cn.ExecuteAsync(@"
 UPDATE dbo.USUARIO SET Nombre = @nombre, Contrasena = @h, Codigo_Confirmacion = @c, Codigo_Vence = @vence
 WHERE Usuario = @correo;", p, tx);
-            await RegistrarAsync(cn, tx, null, $"Usuario: {correo}", new[] { new Cambio("Se registró", null, "Rol", null, "Consulta") }, correo);
+            await RegistrarAsync(cn, tx, null, $"Usuario: {correo}", new[] { new Cambio("Se registró", null, "Rol", null, Roles.Texto(Rol.Consulta)) }, correo);
         });
         return codigo;
     }
@@ -124,6 +124,11 @@ SELECT @nuevo, Rol, Activo, Fecha_Alta, Contrasena, Nombre, Confirmado, Codigo_C
 FROM dbo.USUARIO WHERE Usuario = @correo;
 UPDATE dbo.BITACORA_CAMBIOS SET Usuario = @nuevo WHERE Usuario = @correo;
 UPDATE dbo.LIBERACION_DOCUMENTO SET Usuario = @nuevo WHERE Usuario = @correo;
+UPDATE dbo.RESPONSABLE_PASO SET Usuario = @nuevo WHERE Usuario = @correo;
+UPDATE dbo.DOCUMENTO_MAESTRO SET Autor = @nuevo WHERE Autor = @correo;
+UPDATE dbo.EVIDENCIA_DIFUSION SET Usuario = @nuevo WHERE Usuario = @correo;
+UPDATE dbo.CONFIGURACION_APP SET Usuario = @nuevo WHERE Usuario = @correo;
+UPDATE dbo.AVISO_CORREO SET Usuario = @nuevo WHERE Usuario = @correo;
 DELETE FROM dbo.USUARIO WHERE Usuario = @correo;", new { correo, nuevo }, tx);
             cambios.Add(new Cambio("Cambió correo", null, "Correo", correo, nuevo));
             correo = nuevo;
@@ -136,7 +141,7 @@ DELETE FROM dbo.USUARIO WHERE Usuario = @correo;", new { correo, nuevo }, tx);
         if (rol != rolAntes)
         {
             if (yo) throw new InvalidOperationException("No puedes cambiar tu propio rol.");
-            await cn.ExecuteAsync("UPDATE dbo.USUARIO SET Rol = @rol WHERE Usuario = @correo;", new { correo, rol = Roles.Texto(rol) }, tx);
+            await cn.ExecuteAsync("UPDATE dbo.USUARIO SET Rol = @rol WHERE Usuario = @correo;", new { correo, rol = Roles.Valor(rol) }, tx);
             cambios.Add(new Cambio("Cambió rol", null, "Rol", Roles.Texto(rolAntes), Roles.Texto(rol)));
         }
         if (cambios.Count > 0) await RegistrarAsync(cn, tx, null, $"Usuario: {correo}", cambios);

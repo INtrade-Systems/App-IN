@@ -25,8 +25,11 @@ SELECT d.Orden_de_elaboracion AS Orden, d.Codigo, d.Documento_Maestro AS Documen
        CASE WHEN EXISTS (SELECT 1 FROM dbo.DOCUMENTO_NORMA n WHERE n.Codigo = d.Codigo AND n.Norma = N'ISO 27001') THEN N'✔' ELSE N'' END AS Iso27001,
        d.Prioridad, t.Total AS Requerimientos, t.Hechos AS Completados,
        CAST(CASE WHEN t.Total = 0 THEN 0 ELSE 100.0 * t.Hechos / t.Total END AS DECIMAL(5,1)) AS Avance,
-       d.Descripcion, d.Comentarios, d.Archivo_PDF AS ArchivoPdf, CASE WHEN d.Activo = 1 THEN N'Activo' ELSE N'Archivado' END AS Estado, d.Estado AS EstadoDocumento
+       d.Descripcion, d.Comentarios, d.Archivo_PDF AS ArchivoPdf, CASE WHEN d.Activo = 1 THEN N'Activo' ELSE N'Archivado' END AS Estado, d.Estado AS EstadoDocumento,
+       d.Autor, ua.Nombre AS AutorNombre, d.Fecha_Entrega AS FechaEntrega,
+       (SELECT STRING_AGG(n.Norma, N',') FROM dbo.DOCUMENTO_NORMA n WHERE n.Codigo = d.Codigo) AS Normas
 FROM dbo.DOCUMENTO_MAESTRO d
+LEFT JOIN dbo.USUARIO ua ON ua.Usuario = d.Autor
 CROSS APPLY (SELECT COUNT(*) AS Total, ISNULL(SUM(CAST(r.Realizado AS INT)), 0) AS Hechos
              FROM dbo.REQUERIMIENTO r WHERE r.Codigo_Maestro = d.Codigo) t
 WHERE d.Activo = 1
@@ -201,7 +204,7 @@ FROM dbo.DOCUMENTO_MAESTRO;");
 
     private const string SqlDocumento = @"
 SELECT Codigo, Documento_Maestro AS Nombre, Categoria, Tipo, Prioridad, Orden_de_elaboracion AS Orden,
-       Descripcion, Comentarios, Archivo_PDF AS ArchivoPdf, Activo
+       Descripcion, Comentarios, Archivo_PDF AS ArchivoPdf, Activo, Autor, Fecha_Entrega AS FechaEntrega
 FROM dbo.DOCUMENTO_MAESTRO WHERE Codigo = @codigo;
 
 SELECT Norma FROM dbo.DOCUMENTO_NORMA WHERE Codigo = @codigo;
@@ -252,13 +255,15 @@ ORDER BY CASE WHEN r.Numero IS NULL THEN 1 ELSE 0 END, r.Numero, r.ID;";
     {
         await cn.ExecuteAsync(@"
 INSERT INTO dbo.DOCUMENTO_MAESTRO (Codigo, Documento_Maestro, Categoria, Tipo, Prioridad, Orden_de_elaboracion,
-                                   Descripcion, Comentarios, Activo, Archivo_PDF, Estado)
-SELECT @a, Documento_Maestro, Categoria, Tipo, Prioridad, Orden_de_elaboracion, Descripcion, Comentarios, Activo, Archivo_PDF, Estado
+                                   Descripcion, Comentarios, Activo, Archivo_PDF, Estado, Autor, Fecha_Entrega)
+SELECT @a, Documento_Maestro, Categoria, Tipo, Prioridad, Orden_de_elaboracion, Descripcion, Comentarios, Activo, Archivo_PDF, Estado, Autor, Fecha_Entrega
 FROM dbo.DOCUMENTO_MAESTRO WHERE Codigo = @de;
 UPDATE dbo.DOCUMENTO_NORMA SET Codigo = @a WHERE Codigo = @de;
 UPDATE dbo.REQUERIMIENTO SET Codigo_Maestro = @a WHERE Codigo_Maestro = @de;
 UPDATE dbo.BITACORA_CAMBIOS SET Codigo_Documento = @a WHERE Codigo_Documento = @de;
 UPDATE dbo.LIBERACION_DOCUMENTO SET Codigo = @a WHERE Codigo = @de;
+UPDATE dbo.EVIDENCIA_DIFUSION SET Codigo = @a WHERE Codigo = @de;
+UPDATE dbo.AVISO_CORREO SET Codigo = @a WHERE Codigo = @de;
 DELETE FROM dbo.DOCUMENTO_MAESTRO WHERE Codigo = @de;", new { de, a }, tx);
     }
 
@@ -283,8 +288,8 @@ DELETE FROM dbo.DOCUMENTO_MAESTRO WHERE Codigo = @de;", new { de, a }, tx);
         if (recorrer) await HacerLugarAsync(cn, tx, d.Codigo);
         await cn.ExecuteAsync(@"
 INSERT INTO dbo.DOCUMENTO_MAESTRO (Codigo, Documento_Maestro, Categoria, Tipo, Prioridad, Orden_de_elaboracion,
-                                   Descripcion, Comentarios, Archivo_PDF)
-VALUES (@Codigo, @Nombre, @Categoria, @Tipo, @Prioridad, @Orden, @Descripcion, @Comentarios, @ArchivoPdf);",
+                                   Descripcion, Comentarios, Archivo_PDF, Autor, Fecha_Entrega)
+VALUES (@Codigo, @Nombre, @Categoria, @Tipo, @Prioridad, @Orden, @Descripcion, @Comentarios, @ArchivoPdf, @Autor, @FechaEntrega);",
             ParametrosDocumento(d), tx);
 
         await GuardarNormasAsync(cn, tx, d);
@@ -316,7 +321,8 @@ VALUES (@Codigo, @Nombre, @Categoria, @Tipo, @Prioridad, @Orden, @Descripcion, @
         var filas = await cn.ExecuteAsync(@"
 UPDATE dbo.DOCUMENTO_MAESTRO
 SET Documento_Maestro = @Nombre, Categoria = @Categoria, Tipo = @Tipo, Prioridad = @Prioridad,
-    Orden_de_elaboracion = @Orden, Descripcion = @Descripcion, Comentarios = @Comentarios, Archivo_PDF = @ArchivoPdf
+    Orden_de_elaboracion = @Orden, Descripcion = @Descripcion, Comentarios = @Comentarios, Archivo_PDF = @ArchivoPdf,
+    Autor = @Autor, Fecha_Entrega = @FechaEntrega
 WHERE Codigo = @Codigo;", ParametrosDocumento(d), tx);
         if (filas == 0) throw new InvalidOperationException($"El documento {d.Codigo} ya no existe.");
 
@@ -355,6 +361,8 @@ DELETE e FROM dbo.ESTATUS_REQUERIMIENTO e JOIN dbo.REQUERIMIENTO r ON r.ID = e.I
 DELETE FROM dbo.REQUERIMIENTO WHERE Codigo_Maestro = @codigo;
 DELETE FROM dbo.DOCUMENTO_NORMA WHERE Codigo = @codigo;
 DELETE FROM dbo.LIBERACION_DOCUMENTO WHERE Codigo = @codigo;
+DELETE FROM dbo.EVIDENCIA_DIFUSION WHERE Codigo = @codigo;
+DELETE FROM dbo.AVISO_CORREO WHERE Codigo = @codigo;
 DELETE FROM dbo.DOCUMENTO_MAESTRO WHERE Codigo = @codigo;", new { codigo }, tx);
         // Los demás documentos conservan su código: el del documento eliminado queda libre.
     });
@@ -411,7 +419,9 @@ WHERE r.ID = @idRequerimiento;", new { idRequerimiento }, tx);
         d.Orden,
         Descripcion = Nulo(d.Descripcion),
         Comentarios = Nulo(d.Comentarios),
-        ArchivoPdf = Nulo(d.ArchivoPdf)
+        ArchivoPdf = Nulo(d.ArchivoPdf),
+        Autor = Nulo(d.Autor),
+        FechaEntrega = d.FechaEntrega?.Date
     };
 
     private static async Task GuardarNormasAsync(SqlConnection cn, IDbTransaction tx, DocumentoEdicion d)

@@ -85,7 +85,7 @@ else
     private string Titulo => Requerimiento is not null ? $"Cambios de {Requerimiento}" : $"Cambios del documento {Documento}";
 
     private static string Inicial(string nombre) =>
-        string.Concat(nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+        string.Concat(nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => char.IsLetter(p[0])).Take(2).Select(p => char.ToUpperInvariant(p[0])));
 
     private static readonly System.Globalization.CultureInfo Es = new("es-MX");
 

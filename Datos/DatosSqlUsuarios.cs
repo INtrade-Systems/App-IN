@@ -84,7 +84,7 @@ WHEN NOT MATCHED THEN INSERT (Usuario, Rol, Contrasena) VALUES (@correo, N'Admin
         if (rol == Rol.SinAcceso)
             await cn.ExecuteAsync("UPDATE dbo.USUARIO SET Activo = 0 WHERE Usuario = @correo;", new { correo }, tx);
         else
-            await cn.ExecuteAsync("UPDATE dbo.USUARIO SET Rol = @rol WHERE Usuario = @correo;", new { correo, rol = Roles.Texto(rol) }, tx);
+            await cn.ExecuteAsync("UPDATE dbo.USUARIO SET Rol = @rol WHERE Usuario = @correo;", new { correo, rol = Roles.Valor(rol) }, tx);
         await RegistrarAsync(cn, tx, null, $"Usuario: {correo}", new[]
         {
             new Cambio(rol == Rol.SinAcceso ? "Quitó acceso" : "Cambió rol", null, "Rol",

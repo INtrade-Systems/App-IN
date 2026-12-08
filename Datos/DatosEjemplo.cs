@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace TrackIN.Datos;
 
@@ -235,7 +235,18 @@ public sealed class DatosEjemplo : ITrackInDatos
     public Task<bool> ConfirmarCuentaAsync(string correo, string codigo) => Task.FromResult(true);
     public Task<bool> CuentaConfirmadaAsync(string correo) => Task.FromResult(true);
     public Task<List<PasoLiberacion>> LiberacionesAsync() => Task.FromResult(new List<PasoLiberacion>());
-    public Task MarcarPasoAsync(int codigo, string paso, string? comentario) => Task.CompletedTask;
+    public Task MarcarPasoAsync(int codigo, string paso, string? comentario, string? motivo = null) => Task.CompletedTask;
+    public Task<List<ResponsablePaso>> ResponsablesAsync() => Task.FromResult(new List<ResponsablePaso>());
+    public Task<List<UsuarioCorto>> UsuariosActivosAsync() => Task.FromResult(new List<UsuarioCorto>());
+    public Task CambiarFuncionAsync(string usuario, string funcion) => Task.CompletedTask;
+    public Task<List<EvidenciaDifusion>> EvidenciasAsync() => Task.FromResult(new List<EvidenciaDifusion>());
+    public Task AgregarEvidenciaAsync(int codigo, string tipo, string archivoOrigen) => Task.CompletedTask;
+    public Task QuitarEvidenciaAsync(int id) => Task.CompletedTask;
+    public Task<bool> AvisosCorreoEncendidosAsync() => Task.FromResult(false);
+    public Task CambiarAvisosCorreoAsync(bool encendido) => Task.CompletedTask;
+    public Task<List<AvisoCorreo>> UltimosAvisosAsync(int cuantos = 30) => Task.FromResult(new List<AvisoCorreo>());
+    public Task<int?> ApartarAvisoAsync(int codigo, string usuario, string tipo, string paso, DateTime? vence) => Task.FromResult<int?>(null);
+    public Task AnularAvisoAsync(int id) => Task.CompletedTask;
     public Task DesmarcarPasoAsync(int codigo, string paso) => Task.CompletedTask;
     public Task CambiarEstadoAsync(int codigo, string estado) => Task.CompletedTask;
     public Task CrearPrimerAdministradorAsync(string correo, string contrasena) => Task.CompletedTask;

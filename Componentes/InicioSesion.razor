@@ -17,7 +17,7 @@
         else if (modo == Modo.Registro)
         {
             <h1>Crear cuenta</h1>
-            <p class="ayuda">Regístrate con tu correo de la empresa. Entrarás como Consulta.</p>
+            <p class="ayuda">Regístrate con tu correo de la empresa. Entrarás como @Roles.Texto(Rol.Consulta).</p>
             <label>Nombre y apellido<input @bind="nombre" @bind:event="oninput" autocomplete="name" /></label>
             <label>Correo<input type="email" @bind="correo" @bind:event="oninput" placeholder="nombre@@@(dominio ?? "empresa.com")" autocomplete="username" /></label>
             <label>Contraseña <span class="tenue">(mínimo @Contrasenas.Minimo caracteres)</span><input type="password" @bind="contrasena" @bind:event="oninput" autocomplete="new-password" /></label>

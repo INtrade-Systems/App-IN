@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.Globalization;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -12,6 +12,11 @@ public sealed partial class DatosSql
 {
     private sealed record Cambio(string Accion, string? Requerimiento = null, string? Campo = null,
                                  string? Antes = null, string? Despues = null);
+
+    // La app muestra la bitácora a partir de CONFIGURACION_APP 'BitacoraDesde' (fecha y hora ISO, p. ej. 2026-12-07T15:30:00).
+    // Lo anterior (pruebas) sigue guardado en la base, solo no se muestra. Sin esa clave se muestra todo.
+    private const string DesdeSql =
+        "Fecha >= ISNULL((SELECT TRY_CONVERT(datetime2, Valor, 126) FROM dbo.CONFIGURACION_APP WHERE Clave = N'BitacoraDesde'), '19000101')";
 
     // ---------------- Escribir en la bitácora ----------------
 
@@ -77,6 +82,8 @@ VALUES (@usuario, @Accion,
         Comparar(lista, doc, null, "Descripción", viejo.Descripcion, nuevo.Descripcion);
         Comparar(lista, doc, null, "Comentarios", viejo.Comentarios, nuevo.Comentarios);
         Comparar(lista, doc, null, "Archivo del documento", viejo.ArchivoPdf, nuevo.ArchivoPdf);
+        Comparar(lista, doc, null, "Autor", viejo.Autor, nuevo.Autor);
+        Comparar(lista, doc, null, "Fecha de entrega", viejo.FechaEntrega?.ToString("dd/MM/yyyy"), nuevo.FechaEntrega?.ToString("dd/MM/yyyy"));
         Comparar(lista, doc, null, "Normas", Normas(viejo), Normas(nuevo));
 
         var antes = viejo.Requerimientos.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
@@ -122,14 +129,14 @@ VALUES (@usuario, @Accion,
 SELECT x.Codigo_Documento AS Clave, x.Usuario, x.Fecha, u.Nombre FROM (
     SELECT Codigo_Documento, Usuario, Fecha,
            ROW_NUMBER() OVER (PARTITION BY Codigo_Documento ORDER BY Fecha DESC, ID_Bitacora DESC) AS n
-    FROM dbo.BITACORA_CAMBIOS WHERE Codigo_Documento IS NOT NULL) x
+    FROM dbo.BITACORA_CAMBIOS WHERE Codigo_Documento IS NOT NULL AND " + DesdeSql + @") x
 LEFT JOIN dbo.USUARIO u ON u.Usuario = x.Usuario
 WHERE x.n = 1;
 
 SELECT x.ID_Requerimiento AS Clave, x.Usuario, x.Fecha, u.Nombre FROM (
     SELECT ID_Requerimiento, Usuario, Fecha,
            ROW_NUMBER() OVER (PARTITION BY ID_Requerimiento ORDER BY Fecha DESC, ID_Bitacora DESC) AS n
-    FROM dbo.BITACORA_CAMBIOS WHERE ID_Requerimiento IS NOT NULL) x
+    FROM dbo.BITACORA_CAMBIOS WHERE ID_Requerimiento IS NOT NULL AND " + DesdeSql + @") x
 LEFT JOIN dbo.USUARIO u ON u.Usuario = x.Usuario
 WHERE x.n = 1;");
         var docs = (await lector.ReadAsync<(int Clave, string Usuario, DateTime Fecha, string? Nombre)>())
@@ -148,7 +155,7 @@ SELECT b.ID_Bitacora AS Id, b.Fecha, b.Usuario, u.Nombre AS NombreUsuario, b.Acc
        b.ID_Requerimiento AS IdRequerimiento, b.Campo, b.Valor_Anterior AS ValorAnterior, b.Valor_Nuevo AS ValorNuevo
 FROM dbo.BITACORA_CAMBIOS b
 LEFT JOIN dbo.USUARIO u ON u.Usuario = b.Usuario
-WHERE b.ID_Requerimiento = @idRequerimiento
+WHERE b.ID_Requerimiento = @idRequerimiento AND b." + DesdeSql + @"
 ORDER BY b.Fecha DESC, b.ID_Bitacora DESC;", new { idRequerimiento })).ToList();
     }
 
@@ -160,7 +167,7 @@ SELECT TOP (5000) b.ID_Bitacora AS Id, b.Fecha, b.Usuario, u.Nombre AS NombreUsu
        b.ID_Requerimiento AS IdRequerimiento, b.Campo, b.Valor_Anterior AS ValorAnterior, b.Valor_Nuevo AS ValorNuevo
 FROM dbo.BITACORA_CAMBIOS b
 LEFT JOIN dbo.USUARIO u ON u.Usuario = b.Usuario
-WHERE @codigoDocumento IS NULL OR b.Codigo_Documento = @codigoDocumento
+WHERE (@codigoDocumento IS NULL OR b.Codigo_Documento = @codigoDocumento) AND b." + DesdeSql + @"
 ORDER BY b.Fecha DESC, b.ID_Bitacora DESC;", new { codigoDocumento })).ToList();
     }
 }

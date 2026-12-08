@@ -22,6 +22,7 @@ public partial class MainWindow : Window
         servicios.AddSingleton<BuscadorArchivos>();   // abre PDFs (norma / documento) o el buscador de archivos
         servicios.AddSingleton<Avisos>();             // mensajes de 3 segundos que se desvanecen
         servicios.AddSingleton<EstadoPantallas>();    // recuerda filtros y búsquedas al regresar
+        servicios.AddSingleton<AvisosCorreo>();       // avisos por correo de la liberación (interruptor en Usuarios y roles)
         servicios.AddSingleton<ReceptorConfirmacion>(); // recibe el clic del botón del correo de confirmación
         servicios.AddSingleton<Sesion>();             // usuario de Windows y su rol (Consulta / Editor / Administrador)
 

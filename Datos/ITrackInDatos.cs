@@ -1,4 +1,4 @@
-namespace TrackIN.Datos;
+﻿namespace TrackIN.Datos;
 
 // El "contrato" de los datos: lo que las pantallas pueden pedir.
 // Hay dos versiones que lo cumplen:
@@ -59,7 +59,24 @@ public interface ITrackInDatos
 
     // Liberación de documentos y su estado (En proceso / Editable / Público / Obsoleto)
     Task<List<PasoLiberacion>> LiberacionesAsync();
-    Task MarcarPasoAsync(int codigo, string paso, string? comentario);
+    Task MarcarPasoAsync(int codigo, string paso, string? comentario, string? motivo = null);   // motivo: obligatorio para suplentes
+
+    // Funciones en la liberación (solo el Administrador las asigna)
+    Task<List<ResponsablePaso>> ResponsablesAsync();
+    Task<List<UsuarioCorto>> UsuariosActivosAsync();
+    Task CambiarFuncionAsync(string usuario, string funcion);   // FuncionLiberacion.Lista o "Sin función"
+
+    // Evidencias de la difusión (el archivo se copia a CarpetaEvidencias)
+    Task<List<EvidenciaDifusion>> EvidenciasAsync();
+    Task AgregarEvidenciaAsync(int codigo, string tipo, string archivoOrigen);
+    Task QuitarEvidenciaAsync(int id);
+    // Avisos por correo: interruptor (solo Administrador) y registro de lo enviado
+    Task<bool> AvisosCorreoEncendidosAsync();
+    Task CambiarAvisosCorreoAsync(bool encendido);
+    Task<List<AvisoCorreo>> UltimosAvisosAsync(int cuantos = 30);
+    Task<int?> ApartarAvisoAsync(int codigo, string usuario, string tipo, string paso, DateTime? vence);   // null = ya se había mandado
+    Task AnularAvisoAsync(int id);
+
     Task DesmarcarPasoAsync(int codigo, string paso);
     Task CambiarEstadoAsync(int codigo, string estado);
 
